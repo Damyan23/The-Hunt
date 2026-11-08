@@ -5,16 +5,14 @@
 
 void URuneBase::OnEquipped(ABaseCharacter* Owner)
 {
+    if (UAbilitySystemComponent* ASC = Owner ? Owner->GetAbilitySystemComponent() : nullptr)
+            if (Ability) ASC->GiveAbility(FGameplayAbilitySpec(Ability, 1));
 }
 
 void URuneBase::OnUnequipped(ABaseCharacter* Owner)
 {
+    if (UAbilitySystemComponent* ASC = Owner ? Owner->GetAbilitySystemComponent() : nullptr)
+            if (FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromClass(Ability))
+                ASC->ClearAbility(Spec->Handle);
 }
 
-void URuneBase::OnHit(ABaseCharacter* Attacker, ABaseCharacter* Target, int8 HitCount)
-{
-}
-
-void URuneBase::OnBlock(ABaseCharacter* Blocker, ABaseCharacter* Attacker, int8 BlockCount)
-{
-}

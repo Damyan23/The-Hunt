@@ -3,6 +3,7 @@
 
 #include "BaseAttributeSet.h"
 
+#include "AbilitySystemBlueprintLibrary.h"
 #include "GameplayEffectExtension.h"
 #include "InputPlayer/PlayerCharacter.h"
 
@@ -22,6 +23,21 @@ void UBaseAttributeSet::PostGameplayEffectExecute(const struct FGameplayEffectMo
 
     if (Data.EvaluatedData.Attribute == GetHealthAttribute())
     {
+        AActor* Instigator = Data.EffectSpec.GetContext().GetOriginalInstigator();
+        AActor* Target = GetOwningActor();
+
+        if (Instigator && Target && Instigator != Target)
+        {
+            FGameplayEventData Payload;
+            Payload.Instigator = Instigator;
+            Payload.Target = Target;
+            Payload.EventMagnitude = -Data.EvaluatedData.Magnitude;
+            Data.EffectSpec.GetAllAssetTags(Payload.InstigatorTags);
+
+            UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(
+                Instigator, FGameplayTag::RequestGameplayTag("Event.Hit.Player"), Payload);
+        }
+
         // Clamp Health between 0 and MaxHealth
         float CurrentMaxHealth = GetMaxHealth();
         SetHealth(FMath::Clamp(GetHealth(), 0.0f, CurrentMaxHealth));
@@ -37,7 +53,7 @@ void UBaseAttributeSet::PostGameplayEffectExecute(const struct FGameplayEffectMo
         UE_LOG(LogTemp, Warning, TEXT("new current health"))
     }
 
-    if (Data.EvaluatedData.Attribute == GetStaminaAttribute())
+    if (Data.EvaluatedData.Attribute == GetStaminaAttribute())  
     {
         // Clamp stamina to max
         float NewStamina = FMath::Clamp(GetStamina(), 0.f, GetMaxStamina());

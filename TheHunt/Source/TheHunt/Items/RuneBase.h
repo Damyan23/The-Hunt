@@ -23,8 +23,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rune")
 	TObjectPtr<UTexture2D> RuneIcon;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Rune")
+	TSubclassOf<UGameplayAbility> Ability;
+
 	virtual void OnEquipped(ABaseCharacter* Owner);
 	virtual void OnUnequipped(ABaseCharacter* Owner);
-	virtual void OnHit(ABaseCharacter* Attacker, ABaseCharacter* Target, int8 HitCount = 0);
-	virtual void OnBlock (ABaseCharacter* Blocker, ABaseCharacter* Attacker, int8 BlockCount = 0);
 };

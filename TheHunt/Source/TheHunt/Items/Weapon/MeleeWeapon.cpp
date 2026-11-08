@@ -2,8 +2,11 @@
 
 
 #include "Items/Weapon/MeleeWeapon.h"
+
+#include "AbilitySystemBlueprintLibrary.h"
 #include "GameplayAbilitySystem/BaseCharacter.h"
 #include "GameplayAbilitySystem/BasicAttackAbility.h"
+#include "GameplayAbilitySystem/Abilities/Player/GA_ChainLightning.h"
 #include "Items/ItemDefinition.h"
 #include "Items/RuneBase.h"
 #include "Kismet/GameplayStatics.h"
@@ -228,21 +231,6 @@ void AMeleeWeapon::OnSwordHit(UPrimitiveComponent* OverlappedComp, AActor* Other
 
     /*
      * ==========================
-     * RUNES ONHIT
-     * ==========================
-     */
-    if (Runes.Num() > 0)
-    {
-        for (int i = 0; i < Runes.Num(); i++)
-        {
-            if (!Runes[i]) continue;
-
-            Runes[i]->OnHit(Attacker, Target, 0);
-        }
-    }
-
-    /*
-     * ==========================
      * NORMAL DAMAGE
      * ==========================
      */
@@ -253,6 +241,7 @@ void AMeleeWeapon::OnSwordHit(UPrimitiveComponent* OverlappedComp, AActor* Other
 
     FGameplayEffectSpecHandle SpecDamage = AttackerASC->MakeOutgoingSpec(
         AttackAbility->DamageEffect, 1.f, Context);
+    SpecDamage.Data->AddDynamicAssetTag(FGameplayTag::RequestGameplayTag("Damage.CanProc"));
 
     FGameplayEffectSpecHandle SpecStagger = AttackerASC->MakeOutgoingSpec(
         AttackAbility->StaggerEffect, 1.f, Context);
@@ -273,13 +262,10 @@ void AMeleeWeapon::OnSwordHit(UPrimitiveComponent* OverlappedComp, AActor* Other
         );
     }
     
-    if (Target)
-    {
-        FVector KnockbackDirection = Target->GetActorLocation() - Attacker->GetActorLocation();
-        KnockbackDirection.Z = 0.f;
-        KnockbackDirection.Normalize();
-        Target->LaunchCharacter(KnockbackDirection * KnockbackForce, true, false);
-    }
+    FGameplayEventData Payload;
+    Payload.Instigator = Attacker;
+    Payload.Target = Target;
+    UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(Attacker, FGameplayTag::RequestGameplayTag("Ability.ChainLightning"), Payload);
 
     DisableAttackHitbox();
 }

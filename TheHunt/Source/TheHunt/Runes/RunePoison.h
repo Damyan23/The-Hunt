@@ -17,8 +17,4 @@ class THEHUNT_API URunePoison : public URuneBase
 	UPROPERTY(EditDefaultsOnly)
 	TSubclassOf<UGameplayEffect> PoisonEffect;
 
-	UPROPERTY(EditDefaultsOnly)
-	int HitsRequired = 0;
-
-	virtual auto OnHit(ABaseCharacter* Attacker, ABaseCharacter* Target, int8 HitCount = 0) -> void override;
 };
