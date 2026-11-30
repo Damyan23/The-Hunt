@@ -24,7 +24,7 @@ AMeleeWeapon::AMeleeWeapon()
     ItemMesh->SetupAttachment(SceneRoot);
 
     // Now you can rotate the mesh freely relative to the root
-    ItemMesh->SetRelativeRotation(FRotator(0.f, 0.f, 0.f)); // <-- set your correction here
+    ItemMesh->SetRelativeRotation(FRotator(0.f, 0.f, 0.f));
 
     if (GetOwner())
     {

@@ -58,8 +58,9 @@ void UMapGenerator::GenerateMap(
 		Settings.BoardSize, Settings.MinDistFoliage, Settings.SamplesBeforeRejectionFoliage,
 		PathNodePositions, Settings.NodeClearanceRadius,
 		PathSegments, Settings.PathClearanceRadius,
-		Settings.LargeObjectSpawnChance, Settings.LargeObjectClearanceRadius, OutHousePoints,
-		Settings.RuinsSpawnChance, Settings.RuinsClearanceRadius, OutRuinPoints);
+		Settings.LargeObjectSpawnChance, Settings.LargeObjectClearanceRadius,
+		OutHousePoints,Settings.RuinsSpawnChance, 
+		Settings.RuinsClearanceRadius, OutRuinPoints);
 
 	// Remove vegetation inside house/ruin radius
 	OutVegetationPoints.RemoveAll([&](const FVector2D& VP)
@@ -229,7 +230,8 @@ TArray<FVector2D> UMapGenerator::PoissonDiskSample(
 			bool bTooCloseToPath = false;
 			for (auto& Segment : PathSegments)
 			{
-				if (PointToSegmentDistance(Candidate, Segment.Key, Segment.Value) < PathClearanceRadius)
+				if (FVector2D::Distance(Candidate, 
+					FMath::ClosestPointOnSegment2D(Candidate, Segment.Key, Segment.Value)) < PathClearanceRadius)
 				{
 					bTooCloseToPath = true;
 					break;
@@ -274,18 +276,6 @@ TArray<FVector2D> UMapGenerator::PoissonDiskSample(
 	return Points;
 }
 
-float UMapGenerator::PointToSegmentDistance(FVector2D Point, FVector2D SegStart, FVector2D SegEnd)
-{
-	FVector2D Seg = SegEnd - SegStart;
-	FVector2D ToPoint = Point - SegStart;
-
-	float T = FVector2D::DotProduct(ToPoint, Seg) / FVector2D::DotProduct(Seg, Seg);
-	T = FMath::Clamp(T, 0.f, 1.f);
-
-	FVector2D Closest = SegStart + Seg * T;
-	return FVector2D::Distance(Point, Closest);
-}
-
 bool UMapGenerator::IsValid(FVector2D BoundingBox, FVector2D Candidate, TArray<FVector2D>& Points, float MinDist)
 {
 	if (Candidate.X >= 0 && Candidate.X < BoundingBox.X && Candidate.Y >= 0 && Candidate.Y < BoundingBox.Y)
@@ -293,6 +283,7 @@ bool UMapGenerator::IsValid(FVector2D BoundingBox, FVector2D Candidate, TArray<F
 		int CellX = (int)(Candidate.X / CellSize);
 		int CellY = (int)(Candidate.Y / CellSize);
 
+		// A point can at most be 2 grid cells away from the one we are checking it against 
 		int SearchStartX = FMath::Max(0, CellX - 2);
 		int SearchEndX = FMath::Min(CellX + 2, Grid.Num() - 1);
 		int SearchStartY = FMath::Max(0, CellY - 2);
@@ -320,12 +311,8 @@ bool UMapGenerator::IsValid(FVector2D BoundingBox, FVector2D Candidate, TArray<F
 
 TArray<TPair<int32, int32>> UMapGenerator::BuildDelaunayConnections(TArray<FVector2D>& Points)
 {
-	TArray<UE::Math::TVector2<double>> Vertices;
-	for (FVector2D& Point : Points)
-		Vertices.Add(UE::Math::TVector2<double>(Point.X, Point.Y));
-
 	UE::Geometry::FDelaunay2 Delaunay;
-	bool bSuccess = Delaunay.Triangulate(Vertices, {});
+	bool bSuccess = Delaunay.Triangulate(Points, {});
 
 	TArray<TPair<int32, int32>> Edges;
 	if (!bSuccess) return Edges;
@@ -433,8 +420,8 @@ TArray<int32> UMapGenerator::AStar(
 				TPair<int32, int32> Edge = MakeEdge(Current, Neighbor);
 				float Usage = EdgeUsage.Contains(Edge) ? EdgeUsage[Edge] : 0.f;
 
-				float Penalty = Usage * 25.f;         // smaller
-				float Attraction = FirstPathNodes.Contains(Neighbor) ? 40.f : 0.f; // MUCH smaller
+				float Penalty = Usage * 25.f;        
+				float Attraction = FirstPathNodes.Contains(Neighbor) ? 40.f : 0.f;
 
 				float NewG = GCost[Current]
 					+ Distance
@@ -635,7 +622,8 @@ TArray<TArray<int32>> UMapGenerator::GeneratePaths(TArray<TPair<int32, int32>> E
 
 		if (EligibleNodes.Num() >= MinRemovedPoints)
 		{
-			while (NodesToRemove.Num() < MinRemovedPoints)
+			int32 RemoveSafety = 0;
+			while (NodesToRemove.Num() < MinRemovedPoints && RemoveSafety++ < 1000)
 			{
 				NodesToRemove.Empty();
 				for (int32 Node : EligibleNodes)
@@ -644,6 +632,7 @@ TArray<TArray<int32>> UMapGenerator::GeneratePaths(TArray<TPair<int32, int32>> E
 					if (FMath::FRand() < 0.4f)
 						NodesToRemove.Add(Node);
 				}
+				RemoveSafety++;
 			}
 		}
 		else

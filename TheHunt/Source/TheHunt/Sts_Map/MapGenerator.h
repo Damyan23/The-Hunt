@@ -47,8 +47,6 @@ public:
 		float RuinRadius,
 		TArray<FVector2D>& OutRuinPoints);
 
-	float PointToSegmentDistance(FVector2D Point, FVector2D SegStart, FVector2D SegEnd);
-
 	TArray<TPair<int32, int32>> BuildDelaunayConnections(TArray<FVector2D>& Points);
 
 	TArray<int32> AStar(TArray<TPair<int32, int32>> Edges, TArray<FVector2D>& Points, FVector2D BoundingBox, TArray<int32> ForcedPoints);

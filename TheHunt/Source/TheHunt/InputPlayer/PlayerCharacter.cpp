@@ -27,8 +27,7 @@ APlayerCharacter::APlayerCharacter()
 	StimuliSource->RegisterForSense(TSubclassOf<UAISense_Sight>());
 	StimuliSource->RegisterForSense(TSubclassOf<UAISense_Hearing>());
 
-	// 3rd person — only yaw rotates the character, pitch stays on camera only
-	bUseControllerRotationYaw = false; // let the spring arm handle this
+	bUseControllerRotationYaw = false; 
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationRoll = false;
 
@@ -194,7 +193,6 @@ void APlayerCharacter::ApplyProgression(const FPlayerProgressionData& Data)
 void APlayerCharacter::OnGuardBroken()
 {
 	Super::OnGuardBroken();
-	UE_LOG(LogTemp, Warning, TEXT("it should be playing the anim?"));
 
 	if (Weapon)
 	{
@@ -333,22 +331,8 @@ void APlayerCharacter::AttachWeapon()
 	Weapon = GetWorld()->SpawnActor<AMeleeWeapon>(WeaponClass, FVector::ZeroVector, FRotator::ZeroRotator, Params);
 	if (!Weapon) return;
 
-	// ---- ADD THIS ----
 	UE_LOG(LogTemp, Warning, TEXT(">>> AttachWeapon: PendingWeaponItemDef = %s"),
 		PendingWeaponItemDef ? *PendingWeaponItemDef->GetName() : TEXT("NULL"));
-
-	if (PendingWeaponItemDef)
-	{
-		Weapon->ItemDefinition = PendingWeaponItemDef;
-		UE_LOG(LogTemp, Warning, TEXT(">>> AttachWeapon: OVERRODE weapon def to %s"),
-			*Weapon->ItemDefinition->GetName());
-	}
-	else
-	{
-		UE_LOG(LogTemp, Warning, TEXT(">>> AttachWeapon: NO override, weapon keeps %s"),
-			Weapon->ItemDefinition ? *Weapon->ItemDefinition->GetName() : TEXT("NULL"));
-	}
-	// ------------------
 
 	Weapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, "Weapon_R");
 
@@ -393,7 +377,7 @@ void APlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		}
 	}
 
-	if (UEnhancedInputComponent* Input = CastChecked<UEnhancedInputComponent>(PlayerInputComponent))
+	if (UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
 		//Input->BindAction(TestAction, ETriggerEvent::Completed, this, &APlayerCharacter::TestInput);
 		Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &APlayerCharacter::Move);
@@ -596,7 +580,7 @@ void APlayerCharacter::Interact()
 		GetActorLocation(),
 		GetActorLocation() + ForwardDirection * InteractionDistance,
 		FQuat::Identity,
-		ECC_GameTraceChannel1,  // your custom trace channel
+		ECC_GameTraceChannel1,
 		Sphere
 	);
 
@@ -713,7 +697,7 @@ void APlayerCharacter::ShowHitVignette()
 	// Set intensity to full
 	HitVignetteMID->SetScalarParameterValue(FName("HitIntensity"), 1.0f);
 
-	// Fade it out over time — capture a weak ptr so the timer can't touch a dead actor
+	// Fade it out over time
 	TWeakObjectPtr<APlayerCharacter> WeakThis(this);
 	GetWorldTimerManager().SetTimer(HitVignetteTimer, [WeakThis]()
 		{
@@ -1052,7 +1036,8 @@ void APlayerCharacter::UpdateLockOn(float DeltaTime)
 				FVector LateralDir = (right > 0.f) ? RightOfTarget : -RightOfTarget;
 				// Blend in some "toward target" — tune InwardBias 0..1
 				float InwardBias = 0.6f; // 0 = pure sideways, 1 = straight at enemy
-				DodgeDir = (LateralDir * (1.f - InwardBias) + ToTarget * InwardBias).GetSafeNormal();
+				//DodgeDir = (LateralDir * (1.f - InwardBias) + ToTarget * InwardBias).GetSafeNormal();
+				DodgeDir = FMath::Lerp(LateralDir, ToTarget, InwardBias).GetSafeNormal();
 			}
 			else
 			{

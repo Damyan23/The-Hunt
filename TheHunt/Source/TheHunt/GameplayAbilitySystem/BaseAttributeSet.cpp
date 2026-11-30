@@ -18,7 +18,7 @@ UBaseAttributeSet::UBaseAttributeSet()
 }
 
 void UBaseAttributeSet::PostGameplayEffectExecute(const struct FGameplayEffectModCallbackData& Data)
-{
+{ 
 	Super::PostGameplayEffectExecute(Data);
 
     if (Data.EvaluatedData.Attribute == GetHealthAttribute())
@@ -41,7 +41,6 @@ void UBaseAttributeSet::PostGameplayEffectExecute(const struct FGameplayEffectMo
         // Clamp Health between 0 and MaxHealth
         float CurrentMaxHealth = GetMaxHealth();
         SetHealth(FMath::Clamp(GetHealth(), 0.0f, CurrentMaxHealth));
-        
     }
 
     if (Data.EvaluatedData.Attribute == GetMaxHealthAttribute())

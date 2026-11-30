@@ -69,8 +69,7 @@ void AEnemyAIController::Tick(float DeltaSeconds)
         float Dist = FVector::Dist(MyPawn->GetActorLocation(), Player->GetActorLocation());
         if (Dist <= ProximityRadius)
         {
-            ForcedTarget = Player;
-            LastSeenTime = GetWorld()->GetTimeSeconds();   // refresh memory
+            ForceSeeActor(Player);
         }
     }
 
@@ -79,7 +78,6 @@ void AEnemyAIController::Tick(float DeltaSeconds)
         if (GetWorld()->GetTimeSeconds() - LastSeenTime > MemoryDuration)
         {
             ForcedTarget = nullptr;
-            UE_LOG(LogTemp, Warning, TEXT("ig this sets it to null"));
             LastSeenTime = -1.f;
         }
     }

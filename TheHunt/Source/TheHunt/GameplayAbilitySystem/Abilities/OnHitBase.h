@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "NativeGameplayTags.h"
 #include "Abilities/GameplayAbility.h"
 #include "OnHitBase.generated.h"
 
@@ -13,7 +14,7 @@ UCLASS()
 class THEHUNT_API UOnHitBase : public UGameplayAbility
 {
 	GENERATED_BODY()
-	
+
 public:
 	UOnHitBase();
 

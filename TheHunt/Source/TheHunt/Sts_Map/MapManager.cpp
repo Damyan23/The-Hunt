@@ -25,7 +25,6 @@ AMapManager::AMapManager()
     HouseISMC = CreateDefaultSubobject<UInstancedStaticMeshComponent>("HouseISMC");
     HouseISMC->SetupAttachment(RootComponent);
 
-    // Constructor
     RuinsISMC = CreateDefaultSubobject<UInstancedStaticMeshComponent>("RuinsISMC");
     RuinsISMC->SetupAttachment(RootComponent);
 
@@ -253,7 +252,7 @@ void AMapManager::SetNodeTypes(TMap<int32, AMapNode*>& MapGraph, const TArray<TA
     TArray<ENodeType> Types;
     const UEnum* EnumPtr = StaticEnum<ENodeType>();
     for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++)
-        Types.Add((ENodeType)EnumPtr->GetValueByIndex(i));
+        Types.Add(static_cast<ENodeType> (EnumPtr->GetValueByIndex(i)));
 
     TMap<AMapNode*, ENodeType> Assigned;
     const int32 SpacingRadius = 2;   // no same type within this many steps along a path
@@ -304,6 +303,7 @@ void AMapManager::SetNodeTypes(TMap<int32, AMapNode*>& MapGraph, const TArray<TA
                     TArray<ENodeType> Available = Types.FilterByPredicate([&](ENodeType T)
                         { return T != ENodeType::Combat && !Forbidden.Contains(T); });
 
+                    // Fallback if available is empty, ignore spacing and get any non combat node
                     if (Available.IsEmpty())
                         Available = Types.FilterByPredicate([&](ENodeType T) { return T != ENodeType::Combat; });
 
@@ -327,7 +327,7 @@ void AMapManager::SetNodeTypes(TMap<int32, AMapNode*>& MapGraph, const TArray<TA
 
         ENodeType NodeType = Node->NodeType;
 
-        FNodeEventPool* Pool = NodeEventData->NodeMappings.Find(TEnumAsByte<ENodeType>(NodeType));
+        FNodeEventPool* Pool = NodeEventData->NodeMappings.Find(NodeType);
         if (!Pool || Pool->Events.IsEmpty()) continue;
 
         UMapEventData* Event = Pool->Events[FMath::RandRange(0, Pool->Events.Num() - 1)].LoadSynchronous();

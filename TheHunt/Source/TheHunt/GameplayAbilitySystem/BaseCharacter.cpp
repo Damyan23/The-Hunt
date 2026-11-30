@@ -32,9 +32,11 @@ void ABaseCharacter::BeginPlay()
         UBaseAttributeSet::GetHealthAttribute())
         .AddUObject(this, &ABaseCharacter::OnHealthChanged);
 
-    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBaseAttributeSet::GetStaminaAttribute()).AddUObject(this, &ABaseCharacter::OnStaminaChanged);
+    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UBaseAttributeSet::GetStaminaAttribute()).AddUObject(this, &ABaseCharacter::OnStaminaChanged);
 
-    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBaseAttributeSet::GetStaggerAttribute()).AddUObject(this, &ABaseCharacter::OnStaggerChanged);
+    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UBaseAttributeSet::GetStaggerAttribute()).AddUObject(this, &ABaseCharacter::OnStaggerChanged);
 }
 
 
@@ -83,7 +85,6 @@ UAbilitySystemComponent* ABaseCharacter::GetAbilitySystemComponent() const
 
 void ABaseCharacter::Die()
 {
-  
 }
 
 void ABaseCharacter::OnHealthChanged(const FOnAttributeChangeData& Data)

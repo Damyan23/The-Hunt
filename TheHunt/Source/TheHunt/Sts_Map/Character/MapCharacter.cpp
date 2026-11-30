@@ -208,8 +208,6 @@ void AMapCharacter::PlaceOnCurrentNode()
 
 	if (!CurrentNode) return;
 	SetActorLocation(CurrentNode->GetActorLocation());
-
-
 }
 
 bool AMapCharacter::SaveData()
@@ -243,7 +241,6 @@ bool AMapCharacter::SaveData()
 void AMapCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
-
 }
 
 void AMapCharacter::TravelToNode(AMapNode* TargetNode)

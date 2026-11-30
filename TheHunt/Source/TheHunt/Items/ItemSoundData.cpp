@@ -14,7 +14,6 @@ TArray<USoundBase*> UItemSoundData::GetPickupSounds(UItemDefinition* ItemDef)
             if (!Override->PickupSounds.IsEmpty())
                 return Override->PickupSounds;
 
-        UE_LOG(LogTemp, Warning, TEXT("ok so it gets the generic one"));
         return WeaponSounds.GenericItemSounds.PickupSounds;
     }
 

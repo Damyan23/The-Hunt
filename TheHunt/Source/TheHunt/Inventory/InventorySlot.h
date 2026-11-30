@@ -9,7 +9,7 @@ struct THEHUNT_API FInventorySlot
     GENERATED_BODY()
 
 public:
-    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
     TObjectPtr<UItemDefinition> ItemDefinition;
      
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly)

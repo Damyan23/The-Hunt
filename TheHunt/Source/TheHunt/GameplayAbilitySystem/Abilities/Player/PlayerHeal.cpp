@@ -63,7 +63,6 @@ void UPlayerHeal::ActivateAbility(
 
 void UPlayerHeal::OnHealNotify(FGameplayEventData Payload)
 {
-	// This fires at the "gulp" frame — apply the heal now, not at activation
 	if (!Player || !HealEffect || bHealApplied) return;
 
 	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
@@ -90,7 +89,6 @@ void UPlayerHeal::OnMontageCompleted()
 
 void UPlayerHeal::OnMontageCancelled()
 {
-	// Interrupted before the gulp → no heal applied, item not consumed (punishing)
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 

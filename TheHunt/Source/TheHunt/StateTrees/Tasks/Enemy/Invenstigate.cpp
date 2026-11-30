@@ -23,7 +23,6 @@ EStateTreeRunStatus FInvestigate::Tick(FStateTreeExecutionContext& Context, cons
         return EStateTreeRunStatus::Failed;
     }
 
-
     // rotate toward target
     if (InstanceData.Character && InstanceData.CurrentTarget)
     {

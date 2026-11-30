@@ -4,7 +4,7 @@
 #include "NativeGameplayTags.h"
 
 
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Event_Hit_Player, "Event.Hit.Player")
+UE_DEFINE_GAMEPLAY_TAG_STATIC (TAG_Event_Hit_Player, "Event.Hit.Player")
 
 UOnHitBase::UOnHitBase()
 {

@@ -6,7 +6,7 @@
 #include "NodeTypeData.generated.h"
 
 UENUM(BlueprintType)
-enum ENodeType
+enum class ENodeType : uint8
 {
     Combat,
     RandomEncounter,

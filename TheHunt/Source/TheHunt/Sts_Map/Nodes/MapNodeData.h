@@ -28,5 +28,5 @@ class THEHUNT_API UMapNodeData : public UDataAsset
 	
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	TMap<TEnumAsByte<ENodeType>, FNodeEventPool> NodeMappings;
+	TMap<ENodeType, FNodeEventPool> NodeMappings;
 };

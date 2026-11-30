@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+ // Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "GameplayAbilitySystem/Abilities/Player/ChainLightning.h"
@@ -98,7 +98,6 @@ bool UChainLightning::ApplyLightningDamage(AActor* Target, bool bCanProc) const
 AActor* UChainLightning::FindNextTarget()
 {
 	FVector Start = From->GetActorLocation();
-
 	
 	TArray<TEnumAsByte<EObjectTypeQuery>> ObjectTypes;
 	ObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECollisionChannel::ECC_Pawn));
