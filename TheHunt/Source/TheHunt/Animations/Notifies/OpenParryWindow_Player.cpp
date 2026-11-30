@@ -3,7 +3,7 @@
 
 #include "Animations/Notifies/OpenParryWindow_Player.h"
 
-#include "InputPlayer/PlayerCharacter.h"
+#include "Characters/Player/PlayerCharacter.h"
 #include "Slate/SGameLayerManager.h"
 
 void UOpenParryWindow_Player::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,

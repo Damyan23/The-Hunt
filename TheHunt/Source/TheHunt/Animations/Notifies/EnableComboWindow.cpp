@@ -3,8 +3,8 @@
 
 #include "Animations/Notifies/EnableComboWindow.h"
 
-#include "GameplayAbilitySystem/BasicAttackAbility.h"
-#include "InputPlayer/PlayerCharacter.h"
+#include "GameplayAbilitySystem/Abilities/Common/BasicAttackAbility.h"
+#include "Characters/Player/PlayerCharacter.h"
 
 void UEnableComboWindow::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
                                 const FAnimNotifyEventReference& EventReference)

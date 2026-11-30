@@ -3,7 +3,7 @@
 
 #include "Animations/Notifies/RemoveGameplayTag.h"
 
-#include "GameplayAbilitySystem/BaseCharacter.h"
+#include "Characters/BaseCharacter.h"
 
 void URemoveGameplayTag::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
                                 const FAnimNotifyEventReference& EventReference)

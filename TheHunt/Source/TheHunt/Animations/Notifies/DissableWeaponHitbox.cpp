@@ -3,7 +3,7 @@
 
 #include "Animations/Notifies/DissableWeaponHitbox.h"
 
-#include "GameplayAbilitySystem/BaseCharacter.h"
+#include "Characters/BaseCharacter.h"
 #include "Items/Weapon/MeleeWeapon.h"
 
 void UDissableWeaponHitbox::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,

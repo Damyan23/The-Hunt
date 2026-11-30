@@ -3,7 +3,7 @@
 
 #include "Sts_Map/CombatEnterWidget.h"
 
-#include "TheHuntGameInstance.h"
+#include "Game/TheHuntGameInstance.h"
 #include "Engine/LevelScriptActor.h"
 #include "Kismet/GameplayStatics.h"
 

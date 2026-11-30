@@ -4,7 +4,7 @@
 #include "Inventory/UI/InventorySlotWidget.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
-#include "InputPlayer/PlayerCharacter.h"
+#include "Characters/Player/PlayerCharacter.h"
 #include "Inventory/InventorySubsystem.h"
 
 void UInventorySlotWidget::NativeConstruct()

@@ -2,7 +2,7 @@
 
 
 #include "MapNode.h"
-#include "InputPlayer/PlayerCharacter.h"
+#include "Characters/Player/PlayerCharacter.h"
 #include "Sts_Map/Character/MapCharacter.h"
 
 void AMapNode::OnEnter_Implementation(APlayerController* PC)

@@ -5,7 +5,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
-#include "TheHuntCameraManager.h"
+#include "Game/TheHuntCameraManager.h"
 #include "HorrorCharacter.h"
 #include "HorrorUI.h"
 #include "TheHunt.h"

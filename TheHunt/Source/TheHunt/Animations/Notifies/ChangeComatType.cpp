@@ -3,7 +3,7 @@
 
 #include "Animations/Notifies/ChangeComatType.h"
 
-#include "InputPlayer/PlayerCharacter.h"
+#include "Characters/Player/PlayerCharacter.h"
 
 void UChangeComatType::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
                               const FAnimNotifyEventReference& EventReference)

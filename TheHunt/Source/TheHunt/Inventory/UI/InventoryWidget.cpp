@@ -6,7 +6,7 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/SizeBox.h"
-#include "InputPlayer/PlayerCharacter.h"
+#include "Characters/Player/PlayerCharacter.h"
 
 void UInventoryWidget::NativeConstruct()
 {

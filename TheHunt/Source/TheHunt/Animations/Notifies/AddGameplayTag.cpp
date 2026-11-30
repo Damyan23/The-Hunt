@@ -3,7 +3,7 @@
 
 #include "Animations/Notifies/AddGameplayTag.h"
 
-#include "GameplayAbilitySystem/BaseCharacter.h"
+#include "Characters/BaseCharacter.h"
 
 void UAddGameplayTag::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
                              const FAnimNotifyEventReference& EventReference)

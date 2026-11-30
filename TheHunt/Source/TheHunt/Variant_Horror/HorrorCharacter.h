@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "TheHuntCharacter.h"
+#include "Game/TheHuntCharacter.h"
 #include "HorrorCharacter.generated.h"
 
 class USpotLightComponent;

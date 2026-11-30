@@ -3,9 +3,9 @@
 #include "ItemType.h"
 #include "Engine/DataAsset.h"
 #include "Engine/Texture2D.h"
-#include "ItemDef_Enums/ConsumableData.h"
-#include "ItemDef_Enums/RuneData.h"
-#include "ItemDef_Enums/WeaponData.h"
+#include "Items/Data/ConsumableData.h"
+#include "Items/Data/RuneData.h"
+#include "Items/Data/WeaponData.h"
 #include "ItemDefinition.generated.h"
 
 class AMeleeWeapon;

@@ -6,7 +6,7 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
-#include "Enemy/EnemyCharacter.h"
+#include "Characters/Enemy/EnemyCharacter.h"
 #include "Inventory/InventoryComponent.h"
 #include "Niagara/Public/NiagaraComponent.h"
 #include "Inventory/InventoryComponent.h"

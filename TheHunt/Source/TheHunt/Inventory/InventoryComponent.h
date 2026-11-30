@@ -4,7 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "Items/ItemDefinition.h"
 #include "InventorySlot.h"
-#include "TheHuntGameInstance.h"
+#include "Game/TheHuntGameInstance.h"
 #include "InventoryComponent.generated.h"
 
 class UInventorySubsystem;

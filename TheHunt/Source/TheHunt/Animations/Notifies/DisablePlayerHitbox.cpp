@@ -2,7 +2,7 @@
 
 
 #include "Animations/Notifies/DisablePlayerHitbox.h"
-#include "InputPlayer/PlayerCharacter.h"
+#include "Characters/Player/PlayerCharacter.h"
 
 void UDisablePlayerHitbox::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
                                       const FAnimNotifyEventReference& EventReference)

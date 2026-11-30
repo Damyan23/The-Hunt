@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "NiagaraSystem.h"
 #include "Abilities/GameplayAbility.h"
-#include "GameplayAbilitySystem/Abilities/OnHitBase.h"
+#include "GameplayAbilitySystem/Abilities/Common/OnHitBase.h"
 #include "ChainLightning.generated.h"
 
 /**

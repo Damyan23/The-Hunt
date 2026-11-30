@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "TheHuntGameInstance.h"
+#include "Game/TheHuntGameInstance.h"
 #include "Sts_Map/MapManager.h"
 #include "Sts_Map/Nodes/MapNode.h"
 #include "GameFramework/Character.h"

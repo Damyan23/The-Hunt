@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Items/RuneBase.h"
+#include "Runes/RuneBase.h"
 #include "RunePoison.generated.h"
 
 /**

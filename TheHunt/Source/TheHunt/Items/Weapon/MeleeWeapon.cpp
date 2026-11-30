@@ -4,11 +4,11 @@
 #include "Items/Weapon/MeleeWeapon.h"
 
 #include "AbilitySystemBlueprintLibrary.h"
-#include "GameplayAbilitySystem/BaseCharacter.h"
-#include "GameplayAbilitySystem/BasicAttackAbility.h"
+#include "Characters/BaseCharacter.h"
+#include "GameplayAbilitySystem/Abilities/Common/BasicAttackAbility.h"
 #include "GameplayAbilitySystem/Abilities/Player/ChainLightning.h"
 #include "Items/ItemDefinition.h"
-#include "Items/RuneBase.h"
+#include "Runes/RuneBase.h"
 #include "Kismet/GameplayStatics.h"
 
 // Sets default values

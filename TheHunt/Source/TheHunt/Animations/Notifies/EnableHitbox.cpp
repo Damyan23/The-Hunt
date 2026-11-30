@@ -3,7 +3,7 @@
 
 #include "Animations/Notifies/EnableHitbox.h"
 
-#include "GameplayAbilitySystem/BaseCharacter.h"
+#include "Characters/BaseCharacter.h"
 #include "Items/Weapon/MeleeWeapon.h"
 
 void UEnableHitbox::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,

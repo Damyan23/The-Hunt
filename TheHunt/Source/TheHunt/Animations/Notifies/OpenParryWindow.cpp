@@ -3,7 +3,7 @@
 
 #include "Animations/Notifies/OpenParryWindow.h"
 
-#include "Enemy/EnemyCharacter.h"
+#include "Characters/Enemy/EnemyCharacter.h"
 
 
 void UOpenParryWindow::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration,

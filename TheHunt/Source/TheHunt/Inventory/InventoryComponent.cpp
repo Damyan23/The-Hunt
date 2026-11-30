@@ -4,7 +4,7 @@
 #include "Inventory/InventoryComponent.h"
 #include "Inventory/InventorySubsystem.h"
 #include "InventorySlot.h"
-#include "InputPlayer/PlayerCharacter.h"
+#include "Characters/Player/PlayerCharacter.h"
 #include "Items/ItemFunctionLibrary.h"
 #include "Items/Weapon/MeleeWeapon.h"
 

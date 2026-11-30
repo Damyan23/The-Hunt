@@ -3,7 +3,7 @@
 
 #include "Animations/Notifies/EnablePlayerHitbox.h"
 
-#include "InputPlayer/PlayerCharacter.h"
+#include "Characters/Player/PlayerCharacter.h"
 
 void UEnablePlayerHitbox::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
                                  const FAnimNotifyEventReference& EventReference)

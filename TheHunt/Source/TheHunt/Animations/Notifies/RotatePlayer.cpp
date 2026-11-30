@@ -4,7 +4,7 @@
 #include "Animations/Notifies/RotatePlayer.h"
 
 #include "GameFramework/CharacterMovementComponent.h"
-#include "InputPlayer/PlayerCharacter.h"
+#include "Characters/Player/PlayerCharacter.h"
 
 void URotatePlayer::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
     float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
