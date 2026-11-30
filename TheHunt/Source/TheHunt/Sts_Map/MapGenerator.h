@@ -61,6 +61,41 @@ public:
 private:
 	bool IsValid(FVector2D BoundingBox, FVector2D Candidate, TArray<FVector2D>& Points, float MinDistance);
 
+	/** Clears Grid and sizes it for MinDist (cell = MinDist / sqrt(2)). Also sets CellSize. */
+	void InitGrid(FVector2D BoundingBox, float MinDist);
+
+	/** Foliage check: false if the candidate is too close to a path node, a path segment or a house. */
+	bool IsClearOfPathsAndHouses(const FVector2D& Candidate, float Distance, bool bIsBigObject,
+		const TArray<FVector2D>& PathNodes, float MinRadiusFromPathNode,
+		const TArray<TPair<FVector2D, FVector2D>>& PathSegments, float PathClearanceRadius,
+		const TArray<FVector2D>& LargeObjectPoints, float LargeObjectRadius) const;
+
+	/** Unique node positions + line segments of all paths (used to keep foliage off the paths). */
+	void CollectPathGeometry(const TArray<TArray<int32>>& AllPaths, const TArray<FVector2D>& Points,
+		TArray<FVector2D>& OutNodePositions, TArray<TPair<FVector2D, FVector2D>>& OutSegments) const;
+
+	/** Removes vegetation inside the house / ruin clearance radius. */
+	void RemoveVegetationNearStructures(TArray<FVector2D>& VegetationPoints,
+		const TArray<FVector2D>& HousePoints, const TArray<FVector2D>& RuinPoints) const;
+
+	/** One A* search between two waypoints. OutSegment excludes SegmentStart. False if unreachable. */
+	bool FindPathSegment(const TMap<int32, TArray<int32>>& Graph, const TArray<FVector2D>& Points,
+		int32 SegmentStart, int32 SegmentEnd, TArray<int32>& OutSegment);
+
+	/** Point in PathGrid row Row closest to Target, searching outwards from the centre column. -1 if none. */
+	int32 FindClosestPointInRow(int32 Row, int32 GridWidth, const FVector2D& Target, const TArray<FVector2D>& Points) const;
+
+	/** Random interior nodes of the first path that every later path is forced through. */
+	TArray<int32> PickConvergencePoints(const TArray<int32>& Path, int32 MinConvergencePoints, int32 MaxConvergencePoints) const;
+
+	/** Random interior nodes (not convergence points) to cut out of the graph after a path. */
+	TSet<int32> PickNodesToRemove(const TArray<int32>& Path, const TArray<int32>& ConvergencePoints,
+		int32 MinRemovedPoints, int32 MaxRemovedPoints) const;
+
+	/** Returns the node for PointIndex, spawning it first if it doesn't exist yet. */
+	AMapNode* FindOrSpawnNode(TMap<int32, AMapNode*>& MapGraph, int32 PointIndex, const TArray<FVector2D>& Points,
+		UWorld* World, FVector Origin, TSubclassOf<AMapNode> NodeClass);
+
 	FMapGeneratorSettings Settings;
 
 	float CellSize;

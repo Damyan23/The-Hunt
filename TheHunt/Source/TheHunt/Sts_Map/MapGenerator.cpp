@@ -12,6 +12,14 @@ void UMapGenerator::Initialize(const FMapGeneratorSettings& InSettings)
 	Settings = InSettings;
 }
 
+/*
+ * Full map pipeline:
+ * 1. Poisson disk sample the path points
+ * 2. Delaunay triangulate them into a graph of edges
+ * 3. Run A* several times to get the paths (start at top, end at bottom)
+ * 4. Poisson sample foliage / houses / ruins that keep clear of the paths
+ * 5. Spawn the map node actors and connect them
+ */
 void UMapGenerator::GenerateMap(
 	TArray<TArray<int32>>& OutAllPaths,
 	TMap<int32, AMapNode*>& OutMapGraph,
@@ -26,6 +34,7 @@ void UMapGenerator::GenerateMap(
 	// Points
 	TArray<FVector2D> Points = PoissonDiskSample(Settings.BoardSize, Settings.MinDistancePath, Settings.SamplesBeforeRejectionPath);
 
+	// Keep a copy of the path grid, the foliage sampling below overwrites Grid / CellSize
 	PathGrid = Grid;
 	PathCellSize = CellSize;
 
@@ -39,19 +48,9 @@ void UMapGenerator::GenerateMap(
 		Settings.MinRemovedPoints, Settings.MaxRemovedPoints);
 
 	// Collect path node positions and segments for foliage exclusion
-	TSet<int32> PathNodeIndices;
-	for (TArray<int32>& Path : OutAllPaths)
-		for (int32 Index : Path)
-			PathNodeIndices.Add(Index);
-
 	TArray<FVector2D> PathNodePositions;
-	for (int32 Index : PathNodeIndices)
-		PathNodePositions.Add(Points[Index]);
-
 	TArray<TPair<FVector2D, FVector2D>> PathSegments;
-	for (TArray<int32>& Path : OutAllPaths)
-		for (int32 i = 0; i < Path.Num() - 1; i++)
-			PathSegments.Add({ Points[Path[i]], Points[Path[i + 1]] });
+	CollectPathGeometry(OutAllPaths, Points, PathNodePositions, PathSegments);
 
 	// Foliage
 	OutVegetationPoints = PoissonDiskSample(
@@ -62,43 +61,76 @@ void UMapGenerator::GenerateMap(
 		OutHousePoints,Settings.RuinsSpawnChance, 
 		Settings.RuinsClearanceRadius, OutRuinPoints);
 
-	// Remove vegetation inside house/ruin radius
-	OutVegetationPoints.RemoveAll([&](const FVector2D& VP)
-		{
-			for (FVector2D& HP : OutHousePoints)
-				if (FVector2D::Distance(VP, HP) < Settings.LargeObjectClearanceRadius)
-					return true;
-			for (FVector2D& RP : OutRuinPoints)
-				if (FVector2D::Distance(VP, RP) < Settings.RuinsClearanceRadius)
-					return true;
-			return false;
-		});
+	RemoveVegetationNearStructures(OutVegetationPoints, OutHousePoints, OutRuinPoints);
 
 	// Map graph
 	OutMapGraph = BuildMapGraph(OutAllPaths, Points, World, ActorLocation, MapNodeClass, Owner);
 }
 
-TArray<FVector2D> UMapGenerator::PoissonDiskSample(FVector2D BoundingBox, float MinDist, float SamplesBeforeRejection)
+void UMapGenerator::CollectPathGeometry(const TArray<TArray<int32>>& AllPaths, const TArray<FVector2D>& Points,
+	TArray<FVector2D>& OutNodePositions, TArray<TPair<FVector2D, FVector2D>>& OutSegments) const
 {
-	Grid.Empty(); // add this
+	// Unique node positions (paths share nodes, so go through a set first)
+	TSet<int32> PathNodeIndices;
+	for (const TArray<int32>& Path : AllPaths)
+		for (int32 Index : Path)
+			PathNodeIndices.Add(Index);
+
+	for (int32 Index : PathNodeIndices)
+		OutNodePositions.Add(Points[Index]);
+
+	// Every consecutive pair of nodes on a path is one line segment
+	for (const TArray<int32>& Path : AllPaths)
+		for (int32 i = 0; i < Path.Num() - 1; i++)
+			OutSegments.Add({ Points[Path[i]], Points[Path[i + 1]] });
+}
+
+void UMapGenerator::RemoveVegetationNearStructures(TArray<FVector2D>& VegetationPoints,
+	const TArray<FVector2D>& HousePoints, const TArray<FVector2D>& RuinPoints) const
+{
+	// Remove vegetation inside house/ruin radius
+	VegetationPoints.RemoveAll([&](const FVector2D& VP)
+		{
+			for (const FVector2D& HP : HousePoints)
+				if (FVector2D::Distance(VP, HP) < Settings.LargeObjectClearanceRadius)
+					return true;
+			for (const FVector2D& RP : RuinPoints)
+				if (FVector2D::Distance(VP, RP) < Settings.RuinsClearanceRadius)
+					return true;
+			return false;
+		});
+}
+
+void UMapGenerator::InitGrid(FVector2D BoundingBox, float MinDist)
+{
+	// Cell size r / sqrt(2) means a cell can hold at most one point
+	Grid.Empty();
 	CellSize = MinDist / FMathf::Sqrt(2);
 
 	const float GridWidth = FMathf::Ceil(BoundingBox.X / CellSize);
 	const float GridHeight = FMathf::Ceil(BoundingBox.Y / CellSize);
 
-	TArray<FVector2D> Points;
-	TArray<FVector2D> SpawnPoints;
-
-	// Populate array
+	// Grid stores point index + 1, so 0 means "empty cell"
 	for (int32 i = 0; i < GridWidth; i++)
 	{
 		TArray<int32> Column;
 		for (int32 j = 0; j < GridHeight; j++)
-		{
 			Column.Add(0);
-		}
 		Grid.Add(Column);
 	}
+}
+
+/*
+ * Poisson disk sampling for the path points: random points that are never closer than MinDist.
+ * Starts from the centre, keeps trying points in a ring (MinDist..2*MinDist) around a random
+ * active point, and drops that active point after SamplesBeforeRejection failed tries.
+ */
+TArray<FVector2D> UMapGenerator::PoissonDiskSample(FVector2D BoundingBox, float MinDist, float SamplesBeforeRejection)
+{
+	InitGrid(BoundingBox, MinDist);
+
+	TArray<FVector2D> Points;
+	TArray<FVector2D> SpawnPoints;
 
 	SpawnPoints.Add(BoundingBox / 2);
 	while (SpawnPoints.Num() > 0)
@@ -149,23 +181,12 @@ TArray<FVector2D> UMapGenerator::PoissonDiskSample(
 	float RuinRadius,
 	TArray<FVector2D>& OutRuinPoints)
 {
-	Grid.Empty();
-	CellSize = MinDist / FMathf::Sqrt(2);
-
-	const float GridWidth = FMathf::Ceil(BoundingBox.X / CellSize);
-	const float GridHeight = FMathf::Ceil(BoundingBox.Y / CellSize);
+	InitGrid(BoundingBox, MinDist);
 
 	TArray<FVector2D> Points;
 	TArray<FVector2D> SpawnPoints;
 
-	for (int32 i = 0; i < GridWidth; i++)
-	{
-		TArray<int32> Column;
-		for (int32 j = 0; j < GridHeight; j++)
-			Column.Add(0);
-		Grid.Add(Column);
-	}
-
+	// Grow the foliage outwards from the path nodes
 	for (auto& Point : SamplePoints)
 		SpawnPoints.Add(Point);
 
@@ -213,43 +234,11 @@ TArray<FVector2D> UMapGenerator::PoissonDiskSample(
 			// Too close to other foliage points or out of bounds — reject
 			if (!IsValid(BoundingBox, Candidate, Points, Distance)) continue;
 
-			// Too close to any path node — reject
-			bool bTooCloseToSample = false;
-			for (FVector2D& Sample : SamplePoints)
-			{
-				float DistanceToCheck = MinRadiusFromSample;
-				if (bIsLargeObjectCandidate || bIsRuinCandidate) DistanceToCheck += Distance / 2;
-				if (FVector2D::Distance(Candidate, Sample) < DistanceToCheck)
-				{
-					bTooCloseToSample = true;
-					break;
-				}
-			}
-			if (bTooCloseToSample) continue;
-
-			bool bTooCloseToPath = false;
-			for (auto& Segment : PathSegments)
-			{
-				if (FVector2D::Distance(Candidate, 
-					FMath::ClosestPointOnSegment2D(Candidate, Segment.Key, Segment.Value)) < PathClearanceRadius)
-				{
-					bTooCloseToPath = true;
-					break;
-				}
-			}
-			if (bTooCloseToPath) continue;
-
-			// Too close to a large object point
-			bool bTooCloseToLargeObject = false;
-			for (FVector2D& LargeObj : OutLargeObjectPoints)
-			{
-				if (FVector2D::Distance(Candidate, LargeObj) < LargeObjectRadius)
-				{
-					bTooCloseToLargeObject = true;
-					break;
-				}
-			}
-			if (bTooCloseToLargeObject) continue;
+			// Too close to a path node, a path line or a house — reject
+			const bool bIsBigObject = bIsLargeObjectCandidate || bIsRuinCandidate;
+			if (!IsClearOfPathsAndHouses(Candidate, Distance, bIsBigObject,
+				SamplePoints, MinRadiusFromSample, PathSegments, PathClearanceRadius,
+				OutLargeObjectPoints, LargeObjectRadius)) continue;
 
 			Points.Add(Candidate);
 			SpawnPoints.Add(Candidate);
@@ -276,6 +265,39 @@ TArray<FVector2D> UMapGenerator::PoissonDiskSample(
 	return Points;
 }
 
+bool UMapGenerator::IsClearOfPathsAndHouses(const FVector2D& Candidate, float Distance, bool bIsBigObject,
+	const TArray<FVector2D>& PathNodes, float MinRadiusFromPathNode,
+	const TArray<TPair<FVector2D, FVector2D>>& PathSegments, float PathClearanceRadius,
+	const TArray<FVector2D>& LargeObjectPoints, float LargeObjectRadius) const
+{
+	// Path nodes: big objects (houses / ruins) need extra room, half their own radius
+	for (const FVector2D& Node : PathNodes)
+	{
+		float DistanceToCheck = MinRadiusFromPathNode;
+		if (bIsBigObject) DistanceToCheck += Distance / 2;
+		if (FVector2D::Distance(Candidate, Node) < DistanceToCheck)
+			return false;
+	}
+
+	// Path lines: distance to the closest point on each segment
+	for (const TPair<FVector2D, FVector2D>& Segment : PathSegments)
+	{
+		if (FVector2D::Distance(Candidate,
+			FMath::ClosestPointOnSegment2D(Candidate, Segment.Key, Segment.Value)) < PathClearanceRadius)
+			return false;
+	}
+
+	// Houses already placed
+	for (const FVector2D& LargeObj : LargeObjectPoints)
+	{
+		if (FVector2D::Distance(Candidate, LargeObj) < LargeObjectRadius)
+			return false;
+	}
+
+	return true;
+}
+
+// Inside the board AND no other point within MinDist (only checks the 5x5 cells around the candidate)
 bool UMapGenerator::IsValid(FVector2D BoundingBox, FVector2D Candidate, TArray<FVector2D>& Points, float MinDist)
 {
 	if (Candidate.X >= 0 && Candidate.X < BoundingBox.X && Candidate.Y >= 0 && Candidate.Y < BoundingBox.Y)
@@ -340,6 +362,10 @@ TArray<TPair<int32, int32>> UMapGenerator::BuildDelaunayConnections(TArray<FVect
 	return Edges;
 }
 
+/*
+ * Builds one full path: start (top) -> each forced point in order -> end (bottom).
+ * Every leg between two waypoints is its own A* search; the legs are glued together.
+ */
 TArray<int32> UMapGenerator::AStar(
 	TArray<TPair<int32, int32>> Edges,
 	TArray<FVector2D>& Points,
@@ -361,96 +387,16 @@ TArray<int32> UMapGenerator::AStar(
 
 	TArray<int32> FullPath;
 
-	auto MakeEdge = [](int32 A, int32 B)
-		{
-			return TPair<int32, int32>(FMath::Min(A, B), FMath::Max(A, B));
-		};
-
 	for (int32 w = 0; w < Waypoints.Num() - 1; w++)
 	{
 		int32 SegmentStart = Waypoints[w];
 		int32 SegmentEnd = Waypoints[w + 1];
 
-		TArray<int32> OpenList;
-		TSet<int32> ClosedSet;
-		TMap<int32, int32> CameFrom;
-		TMap<int32, float> GCost;
-
-		OpenList.Add(SegmentStart);
-		GCost.Add(SegmentStart, 0.f);
-		CameFrom.Add(SegmentStart, SegmentStart);
-
-		bool bReachedEnd = false;
-
-		while (OpenList.Num() > 0)
-		{
-			int32 Current = -1;
-			float BestF = FLT_MAX;
-
-			for (int32 Node : OpenList)
-			{
-				float G = GCost[Node];
-				float H = FVector2D::Distance(Points[Node], Points[SegmentEnd]);
-				float F = G + H;
-
-				if (F < BestF)
-				{
-					BestF = F;
-					Current = Node;
-				}
-			}
-
-			if (Current == SegmentEnd)
-			{
-				bReachedEnd = true;
-				break;
-			}
-
-			OpenList.Remove(Current);
-			ClosedSet.Add(Current);
-
-			if (!Graph.Contains(Current)) continue;
-
-			for (int32 Neighbor : Graph[Current])
-			{
-				if (ClosedSet.Contains(Neighbor)) continue;
-
-				float Distance = FVector2D::Distance(Points[Current], Points[Neighbor]);
-
-				TPair<int32, int32> Edge = MakeEdge(Current, Neighbor);
-				float Usage = EdgeUsage.Contains(Edge) ? EdgeUsage[Edge] : 0.f;
-
-				float Penalty = Usage * 25.f;        
-				float Attraction = FirstPathNodes.Contains(Neighbor) ? 40.f : 0.f;
-
-				float NewG = GCost[Current]
-					+ Distance
-					+ Penalty
-					- Attraction;
-
-				if (!GCost.Contains(Neighbor) || NewG < GCost[Neighbor])
-				{
-					GCost.Add(Neighbor, NewG);
-					CameFrom.Add(Neighbor, Current);
-
-					if (!OpenList.Contains(Neighbor))
-						OpenList.Add(Neighbor);
-				}
-			}
-		}
-
-		if (!bReachedEnd)
+		TArray<int32> Segment;
+		if (!FindPathSegment(Graph, Points, SegmentStart, SegmentEnd, Segment))
 			return {};
 
-		TArray<int32> Segment;
-		int32 Current = SegmentEnd;
-
-		while (Current != SegmentStart)
-		{
-			Segment.Insert(Current, 0);
-			Current = CameFrom[Current];
-		}
-
+		// Each segment leaves out its start node (it's the previous segment's end), except the very first
 		if (w == 0)
 			Segment.Insert(SegmentStart, 0);
 
@@ -460,6 +406,104 @@ TArray<int32> UMapGenerator::AStar(
 	return FullPath;
 }
 
+bool UMapGenerator::FindPathSegment(const TMap<int32, TArray<int32>>& Graph, const TArray<FVector2D>& Points,
+	int32 SegmentStart, int32 SegmentEnd, TArray<int32>& OutSegment)
+{
+	auto MakeEdge = [](int32 A, int32 B)
+		{
+			return TPair<int32, int32>(FMath::Min(A, B), FMath::Max(A, B));
+		};
+
+	TArray<int32> OpenList;
+	TSet<int32> ClosedSet;
+	TMap<int32, int32> CameFrom;
+	TMap<int32, float> GCost;
+
+	OpenList.Add(SegmentStart);
+	GCost.Add(SegmentStart, 0.f);
+	CameFrom.Add(SegmentStart, SegmentStart);
+
+	bool bReachedEnd = false;
+
+	while (OpenList.Num() > 0)
+	{
+		// Pick the open node with the lowest F = G (cost so far) + H (straight line to the end)
+		int32 Current = -1;
+		float BestF = FLT_MAX;
+
+		for (int32 Node : OpenList)
+		{
+			float G = GCost[Node];
+			float H = FVector2D::Distance(Points[Node], Points[SegmentEnd]);
+			float F = G + H;
+
+			if (F < BestF)
+			{
+				BestF = F;
+				Current = Node;
+			}
+		}
+
+		if (Current == SegmentEnd)
+		{
+			bReachedEnd = true;
+			break;
+		}
+
+		OpenList.Remove(Current);
+		ClosedSet.Add(Current);
+
+		if (!Graph.Contains(Current)) continue;
+
+		for (int32 Neighbor : Graph[Current])
+		{
+			if (ClosedSet.Contains(Neighbor)) continue;
+
+			float Distance = FVector2D::Distance(Points[Current], Points[Neighbor]);
+
+			// EdgeUsage / FirstPathNodes are never filled right now, so Penalty and Attraction stay 0
+			TPair<int32, int32> Edge = MakeEdge(Current, Neighbor);
+			float Usage = EdgeUsage.Contains(Edge) ? EdgeUsage[Edge] : 0.f;
+
+			float Penalty = Usage * 25.f;        
+			float Attraction = FirstPathNodes.Contains(Neighbor) ? 40.f : 0.f;
+
+			float NewG = GCost[Current]
+				+ Distance
+				+ Penalty
+				- Attraction;
+
+			// Found a cheaper way to reach Neighbor: remember it
+			if (!GCost.Contains(Neighbor) || NewG < GCost[Neighbor])
+			{
+				GCost.Add(Neighbor, NewG);
+				CameFrom.Add(Neighbor, Current);
+
+				if (!OpenList.Contains(Neighbor))
+					OpenList.Add(Neighbor);
+			}
+		}
+	}
+
+	if (!bReachedEnd)
+		return false;
+
+	// Walk back from the end through CameFrom to rebuild the path (start node not included)
+	int32 Current = SegmentEnd;
+	while (Current != SegmentStart)
+	{
+		OutSegment.Insert(Current, 0);
+		Current = CameFrom[Current];
+	}
+
+	return true;
+}
+
+/*
+ * Start = point in the top row of the path grid closest to the top centre.
+ * End   = point in the bottom row closest to the bottom centre.
+ * Both stay -1 if nothing is found.
+ */
 void UMapGenerator::GetStartAndEndPoint(int32& StartPointIndex, int32& EndPointIndex, FVector2D BoundingBox, TArray<FVector2D>& Points)
 {
 	StartPointIndex = -1;
@@ -472,91 +516,59 @@ void UMapGenerator::GetStartAndEndPoint(int32& StartPointIndex, int32& EndPointI
 	if (GridWidth / 2 >= PathGrid.Num()) return;
 	if (GridHeight - 1 >= PathGrid[0].Num()) return;
 
-	int32 StartingCell = PathGrid[GridWidth / 2][GridHeight - 1];
+	// Start: top row
+	StartPointIndex = FindClosestPointInRow(GridHeight - 1, GridWidth, FVector2D(BoundingBox.X / 2.f, BoundingBox.Y), Points);
 
-	if (StartingCell != 0)
+	// End: bottom row
+	EndPointIndex = FindClosestPointInRow(0, GridWidth, FVector2D(BoundingBox.X / 2.f, 0.f), Points);
+}
+
+int32 UMapGenerator::FindClosestPointInRow(int32 Row, int32 GridWidth, const FVector2D& Target, const TArray<FVector2D>& Points) const
+{
+	const int32 CenterX = GridWidth / 2;
+
+	// The centre cell has a point: use it
+	if (PathGrid[CenterX][Row] != 0)
+		return PathGrid[CenterX][Row] - 1;
+
+	// Otherwise walk outwards from the centre, one column left and one right per step
+	int32 BestPointIndex = -1;
+	float ClosestDistance = FLT_MAX;
+
+	for (int i = 1; i < GridWidth; i++)
 	{
-		StartPointIndex = StartingCell - 1;
-	}
-	else
-	{
-		float ClosestDistance = FLT_MAX;
-		FVector2D CenterTop = FVector2D(BoundingBox.X / 2.f, BoundingBox.Y);
-		for (int i = 1; i < GridWidth; i++)
+		int LeftX = CenterX - i;
+		int RightX = CenterX + i;
+
+		if (LeftX >= 0 && PathGrid[LeftX][Row] != 0)
 		{
-			int LeftX = GridWidth / 2 - i;
-			int RightX = GridWidth / 2 + i;
-
-			if (LeftX >= 0 && PathGrid[LeftX][GridHeight - 1] != 0)
+			int32 PointIndex = PathGrid[LeftX][Row] - 1;
+			float Dist = FVector2D::Distance(Points[PointIndex], Target);
+			if (Dist < ClosestDistance)
 			{
-				int32 PointIndex = PathGrid[LeftX][GridHeight - 1] - 1;
-				float Dist = FVector2D::Distance(Points[PointIndex], CenterTop);
-				if (Dist < ClosestDistance)
-				{
-					ClosestDistance = Dist;
-					StartPointIndex = PointIndex;
-				}
+				ClosestDistance = Dist;
+				BestPointIndex = PointIndex;
 			}
-
-			if (RightX < GridWidth && PathGrid[RightX][GridHeight - 1] != 0)
-			{
-				int32 PointIndex = PathGrid[RightX][GridHeight - 1] - 1;
-				float Dist = FVector2D::Distance(Points[PointIndex], CenterTop);
-				if (Dist < ClosestDistance)
-				{
-					ClosestDistance = Dist;
-					StartPointIndex = PointIndex;
-				}
-			}
-
-			float NextCellDist = (i + 1) * CellSize;
-			if (StartPointIndex != -1 && NextCellDist > ClosestDistance)
-				break;
 		}
-	}
 
-	// Find end point (bottom row, closest to center)
-	int32 EndCell = PathGrid[GridWidth / 2][0];
-	if (EndCell != 0)
-	{
-		EndPointIndex = EndCell - 1;
-	}
-	else
-	{
-		float ClosestDistance = FLT_MAX;
-		FVector2D CenterBottom = FVector2D(BoundingBox.X / 2.f, 0.f);
-		for (int i = 1; i < GridWidth; i++)
+		if (RightX < GridWidth && PathGrid[RightX][Row] != 0)
 		{
-			int LeftX = GridWidth / 2 - i;
-			int RightX = GridWidth / 2 + i;
-
-			if (LeftX >= 0 && Grid[LeftX][0] != 0)
+			int32 PointIndex = PathGrid[RightX][Row] - 1;
+			float Dist = FVector2D::Distance(Points[PointIndex], Target);
+			if (Dist < ClosestDistance)
 			{
-				int32 PointIndex = PathGrid[LeftX][0] - 1;
-				float Dist = FVector2D::Distance(Points[PointIndex], CenterBottom);
-				if (Dist < ClosestDistance)
-				{
-					ClosestDistance = Dist;
-					EndPointIndex = PointIndex;
-				}
+				ClosestDistance = Dist;
+				BestPointIndex = PointIndex;
 			}
-
-			if (RightX < GridWidth && PathGrid[RightX][0] != 0)
-			{
-				int32 PointIndex = PathGrid[RightX][0] - 1;
-				float Dist = FVector2D::Distance(Points[PointIndex], CenterBottom);
-				if (Dist < ClosestDistance)
-				{
-					ClosestDistance = Dist;
-					EndPointIndex = PointIndex;
-				}
-			}
-
-			float NextCellDist = (i + 1) * PathCellSize;
-			if (EndPointIndex != -1 && NextCellDist > ClosestDistance)
-				break;
 		}
+
+		// Stop early once the next columns are further away than the best point found
+		float NextCellDist = (i + 1) * PathCellSize;
+		if (BestPointIndex != -1 && NextCellDist > ClosestDistance)
+			break;
 	}
+
+	return BestPointIndex;
 }
 
 TMap<int32, TArray<int32>> UMapGenerator::GetNodesAndTheirConnections(TArray<TPair<int32, int32>> Edges)
@@ -572,6 +584,11 @@ TMap<int32, TArray<int32>> UMapGenerator::GetNodesAndTheirConnections(TArray<TPa
 	return AdjacencyList;
 }
 
+/*
+ * Runs A* NumPaths times. After each path, some of its interior nodes are removed from the graph
+ * so the next path has to take a different route. Convergence points (picked from the first path)
+ * are never removed and every later path is forced through them, so paths split and merge again.
+ */
 TArray<TArray<int32>> UMapGenerator::GeneratePaths(TArray<TPair<int32, int32>> Edges, TArray<FVector2D>& Points, FVector2D BoundingBox, int32 NumPaths, int32 MinConvergencePoints, int32 MaxConvergencePoints, int32 MinRemovedPoints, int32 MaxRemovedPoints)
 {
 	TArray<TArray<int32>> AllPaths;
@@ -592,68 +609,87 @@ TArray<TArray<int32>> UMapGenerator::GeneratePaths(TArray<TPair<int32, int32>> E
 
 		// Pick convergence points from first path
 		if (p == 0)
-		{
-			int32 EligibleCount = FMath::Max(0, Path.Num() - 2); // interior nodes
-			int32 TargetConvergence = FMath::Min(MinConvergencePoints, EligibleCount);
+			ConvergencePoints = PickConvergencePoints(Path, MinConvergencePoints, MaxConvergencePoints);
 
-			int32 SafetyCounter = 0;
-			while (ConvergencePoints.Num() < TargetConvergence && SafetyCounter < 1000)
-			{
-				ConvergencePoints.Empty();
-				for (int32 i = 1; i < Path.Num() - 1; i++)
-				{
-					UE_LOG(LogTemp, Warning, TEXT("Convergence loop: have %d, need %d, pathlen %d"),
-						ConvergencePoints.Num(), MinConvergencePoints, Path.Num());
-					if (ConvergencePoints.Num() >= MaxConvergencePoints) break;
-					if (FMath::FRand() < 0.3f)
-						ConvergencePoints.Add(Path[i]);
-				}
-				SafetyCounter++;
-			}
-		}
+		TSet<int32> NodesToRemove = PickNodesToRemove(Path, ConvergencePoints, MinRemovedPoints, MaxRemovedPoints);
 
-		// Count eligible nodes before attempting removal
-		TArray<int32> EligibleNodes;
-		for (int32 i = 1; i < Path.Num() - 1; i++)
-			if (!ConvergencePoints.Contains(Path[i]))
-				EligibleNodes.Add(Path[i]);
-
-		TSet<int32> NodesToRemove;
-
-		if (EligibleNodes.Num() >= MinRemovedPoints)
-		{
-			int32 RemoveSafety = 0;
-			while (NodesToRemove.Num() < MinRemovedPoints && RemoveSafety++ < 1000)
-			{
-				NodesToRemove.Empty();
-				for (int32 Node : EligibleNodes)
-				{
-					if (NodesToRemove.Num() >= MaxRemovedPoints) break;
-					if (FMath::FRand() < 0.4f)
-						NodesToRemove.Add(Node);
-				}
-				RemoveSafety++;
-			}
-		}
-		else
-		{
-			// Not enough eligible nodes — remove all of them
-			for (int32 Node : EligibleNodes)
-				NodesToRemove.Add(Node);
-		}
-
+		// Drop every edge touching a removed node
 		RemainingEdges = RemainingEdges.FilterByPredicate([&](const TPair<int32, int32>& Edge)
 			{
 				return !NodesToRemove.Contains(Edge.Key) && !NodesToRemove.Contains(Edge.Value);
 			});
 
-		UE_LOG(LogTemp, Warning, TEXT("Convergence Points: %i"), ConvergencePoints.Num());
-		UE_LOG(LogTemp, Warning, TEXT("Removed Points on path %i: %i"), p, NodesToRemove.Num());
+		UE_LOG(LogTemp, Log, TEXT("Path %i: %i convergence points, %i nodes removed"), p, ConvergencePoints.Num(), NodesToRemove.Num());
 	}
 
 	return AllPaths;
 }
 
+TArray<int32> UMapGenerator::PickConvergencePoints(const TArray<int32>& Path, int32 MinConvergencePoints, int32 MaxConvergencePoints) const
+{
+	TArray<int32> ConvergencePoints;
+
+	int32 EligibleCount = FMath::Max(0, Path.Num() - 2); // interior nodes
+	int32 TargetConvergence = FMath::Min(MinConvergencePoints, EligibleCount);
+
+	// Each interior node has a 30% chance; retry until we have at least the minimum
+	int32 SafetyCounter = 0;
+	while (ConvergencePoints.Num() < TargetConvergence && SafetyCounter < 1000)
+	{
+		ConvergencePoints.Empty();
+		for (int32 i = 1; i < Path.Num() - 1; i++)
+		{
+			if (ConvergencePoints.Num() >= MaxConvergencePoints) break;
+			if (FMath::FRand() < 0.3f)
+				ConvergencePoints.Add(Path[i]);
+		}
+		SafetyCounter++;
+	}
+
+	return ConvergencePoints;
+}
+
+TSet<int32> UMapGenerator::PickNodesToRemove(const TArray<int32>& Path, const TArray<int32>& ConvergencePoints,
+	int32 MinRemovedPoints, int32 MaxRemovedPoints) const
+{
+	// Interior nodes that aren't convergence points can be removed
+	TArray<int32> EligibleNodes;
+	for (int32 i = 1; i < Path.Num() - 1; i++)
+		if (!ConvergencePoints.Contains(Path[i]))
+			EligibleNodes.Add(Path[i]);
+
+	TSet<int32> NodesToRemove;
+
+	if (EligibleNodes.Num() >= MinRemovedPoints)
+	{
+		// Each eligible node has a 40% chance; retry until we have at least the minimum
+		int32 RemoveSafety = 0;
+		while (NodesToRemove.Num() < MinRemovedPoints && RemoveSafety++ < 1000)
+		{
+			NodesToRemove.Empty();
+			for (int32 Node : EligibleNodes)
+			{
+				if (NodesToRemove.Num() >= MaxRemovedPoints) break;
+				if (FMath::FRand() < 0.4f)
+					NodesToRemove.Add(Node);
+			}
+			RemoveSafety++;
+		}
+	}
+	else
+	{
+		// Not enough eligible nodes — remove all of them
+		for (int32 Node : EligibleNodes)
+			NodesToRemove.Add(Node);
+	}
+
+	return NodesToRemove;
+}
+
+/*
+ * Spawns one AMapNode per path point (only once, paths share points) and links
+ * each node to the next node on every path it's part of.
+ */
 TMap<int32, AMapNode*> UMapGenerator::BuildMapGraph(TArray<TArray<int32>>& AllPaths, TArray<FVector2D>& Points,
 	UWorld* World, FVector Origin, TSubclassOf<AMapNode> NodeClass, AActor* Owner)
 {
@@ -663,38 +699,27 @@ TMap<int32, AMapNode*> UMapGenerator::BuildMapGraph(TArray<TArray<int32>>& AllPa
 	{
 		for (int32 i = 0; i < Path.Num() - 1; i++)
 		{
-			int32 FromIndex = Path[i];
-			int32 ToIndex = Path[i + 1];
-
-			
-			// Spawn From node if it doesn't exist yet
-			if (!MapGraph.Contains(FromIndex))
-			{
-				FVector WorldPos = FVector(Points[FromIndex].X, Points[FromIndex].Y, 0.f) + Origin;
-				AMapNode* Node = World->SpawnActor<AMapNode>(NodeClass, WorldPos, FRotator::ZeroRotator);
-				Node->PointIndex = FromIndex;
-				MapGraph.Add(FromIndex, Node);
-			}
-
-			// Spawn To node if it doesn't exist yet
-			if (!MapGraph.Contains(ToIndex))
-			{
-				FVector WorldPos = FVector(Points[ToIndex].X, Points[ToIndex].Y, 0.f) + Origin;
-				FActorSpawnParameters SpawnParameters;
-				AMapNode* Node = World->SpawnActor<AMapNode>(NodeClass, WorldPos, FRotator::ZeroRotator, SpawnParameters);
-				Node->PointIndex = ToIndex;
-				MapGraph.Add(ToIndex, Node);
-			}
-			
+			AMapNode* FromNode = FindOrSpawnNode(MapGraph, Path[i], Points, World, Origin, NodeClass);
+			AMapNode* ToNode = FindOrSpawnNode(MapGraph, Path[i + 1], Points, World, Origin, NodeClass);
 
 			// Wire the connection
-			AMapNode* FromNode = MapGraph[FromIndex];
-			AMapNode* ToNode = MapGraph[ToIndex];
-
 			if (!FromNode->NextNodes.Contains(ToNode))
 				FromNode->NextNodes.Add(ToNode);
 		}
 	}
 
 	return MapGraph;
+}
+
+AMapNode* UMapGenerator::FindOrSpawnNode(TMap<int32, AMapNode*>& MapGraph, int32 PointIndex, const TArray<FVector2D>& Points,
+	UWorld* World, FVector Origin, TSubclassOf<AMapNode> NodeClass)
+{
+	if (AMapNode** Existing = MapGraph.Find(PointIndex))
+		return *Existing;
+
+	FVector WorldPos = FVector(Points[PointIndex].X, Points[PointIndex].Y, 0.f) + Origin;
+	AMapNode* Node = World->SpawnActor<AMapNode>(NodeClass, WorldPos, FRotator::ZeroRotator);
+	Node->PointIndex = PointIndex;
+	MapGraph.Add(PointIndex, Node);
+	return Node;
 }

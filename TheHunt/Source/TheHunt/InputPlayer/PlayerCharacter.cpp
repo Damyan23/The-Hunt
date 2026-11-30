@@ -938,11 +938,14 @@ TObjectPtr<AActor> APlayerCharacter::FindBestTarget(FVector Direction)
 	return BestTarget;
 }
 
+/*
+ * Runs every tick while locked on.
+ * Camera always faces the target. The body faces the target too, except during a dodge,
+ * where it's snapped once (at dodge start) to the dodge direction and left alone until the dodge ends.
+ */
 void APlayerCharacter::UpdateLockOn(float DeltaTime)
 {
 	FGameplayTag LockOnTag = FGameplayTag::RequestGameplayTag(FName("State.LockedOn"));
-	float Offset;
-	FVector ModifiedOffset = FVector(0, Offset, 0);
 	if (!AbilitySystemComponent->HasMatchingGameplayTag(LockOnTag) || !LockOnTarget)
 		return;
 
@@ -954,6 +957,47 @@ void APlayerCharacter::UpdateLockOn(float DeltaTime)
 		return;
 	}
 
+	UpdateLockOnCameraOffset(DeltaTime);
+	HandleLockOnTargetSwitch(DeltaTime);
+
+	// Camera (control rotation) turns toward the target, tilted by LockOnOffsetZ
+	FVector DirectionToTarget = LockOnTarget->GetActorLocation() - GetActorLocation();
+	FRotator TargetRotation = DirectionToTarget.Rotation();
+	FRotator NewRotation = FMath::RInterpTo(GetControlRotation(), TargetRotation, DeltaTime, 20.f);
+	NewRotation.Roll = 0;
+	NewRotation.Pitch += LockOnOffsetZ;
+	GetController()->SetControlRotation(NewRotation);
+
+
+	bool bDodging = AbilitySystemComponent->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag("State.Dodging"));
+
+	if (bDodging)
+	{
+		// Direction is picked once per dodge, then the body is left alone until the dodge ends
+		if (bDodgeDirectionLocked) return;
+		bDodgeDirectionLocked = true;
+
+		FVector DodgeDir = ComputeLockOnDodgeDirection(DirectionToTarget);
+		UE_LOG(LogTemp, Log, TEXT("DODGE: chosen DodgeDir=%s"), *DodgeDir.ToString());
+
+		FRotator DodgeRot = DodgeDir.Rotation();
+		DodgeRot.Pitch = 0.f; DodgeRot.Roll = 0.f;
+		SetActorRotation(DodgeRot);
+		return;
+	}
+	else
+		bDodgeDirectionLocked = false;
+
+	// Normal locked-on body rotation toward target
+	FRotator NewCharacterRotation = FMath::RInterpTo(GetActorRotation(), TargetRotation, DeltaTime, 10.f);
+	NewCharacterRotation.Pitch = 0.f;
+	NewCharacterRotation.Roll = 0.f;
+	SetActorRotation(NewCharacterRotation);
+}
+
+void APlayerCharacter::UpdateLockOnCameraOffset(float DeltaTime)
+{
+	// Which way are we strafing? Dot with the right vector: > 0 right, < 0 left
 	FVector Velocity = GetVelocity().GetSafeNormal();
 	float RightDot = FVector::DotProduct(Velocity, GetActorRightVector());
 
@@ -974,7 +1018,10 @@ void APlayerCharacter::UpdateLockOn(float DeltaTime)
 	SpringArm->SetRelativeLocation(
 		FMath::VInterpTo(SpringArm->GetRelativeLocation(), TargetOffset, DeltaTime, 5.f)
 	);
+}
 
+void APlayerCharacter::HandleLockOnTargetSwitch(float DeltaTime)
+{
 	// Track cooldown so it doesn't spam switch
 	TargetSwitchCooldownTimer -= DeltaTime;
 
@@ -983,6 +1030,7 @@ void APlayerCharacter::UpdateLockOn(float DeltaTime)
 	PC->GetInputMouseDelta(MouseX, MouseY);
 	FVector2D MouseDelta(MouseX, MouseY);
 
+	// A fast enough mouse flick switches to the best target in that screen direction
 	if (MouseDelta.Size() > TargetSwitchThreshold && TargetSwitchCooldownTimer <= 0.f)
 	{
 		// Convert 2D mouse direction to 3D world direction
@@ -996,69 +1044,35 @@ void APlayerCharacter::UpdateLockOn(float DeltaTime)
 			TargetSwitchCooldownTimer = TargetSwitchCooldown;
 		}
 	}
+}
 
-	FVector DirectionToTarget = LockOnTarget->GetActorLocation() - GetActorLocation();
-	FRotator TargetRotation = DirectionToTarget.Rotation();
-	FRotator NewRotation = FMath::RInterpTo(GetControlRotation(), TargetRotation, DeltaTime, 20.f);
-	NewRotation.Roll = 0;
-	NewRotation.Pitch += LockOnOffsetZ;
-	GetController()->SetControlRotation(NewRotation);
+FVector APlayerCharacter::ComputeLockOnDodgeDirection(const FVector& DirectionToTarget) const
+{
+	// Work in the target's frame on the ground plane: ToTarget = forward, RightOfTarget = right
+	FVector Input = GetCharacterMovement()->GetLastInputVector();
+	FVector ToTarget = DirectionToTarget; ToTarget.Z = 0.f; ToTarget.Normalize();
+	FVector RightOfTarget = FVector::CrossProduct(FVector::UpVector, ToTarget);
 
-
-	bool bDodging = AbilitySystemComponent->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag("State.Dodging"));
-
-	if (bDodging)
+	// No input: backstep away from the target
+	if (Input.IsNearlyZero())
 	{
-		if (bDodgeDirectionLocked) return;
-		bDodgeDirectionLocked = true;
-
-		FVector Input = GetCharacterMovement()->GetLastInputVector();
-		FVector ToTarget = DirectionToTarget; ToTarget.Z = 0.f; ToTarget.Normalize();
-		FVector RightOfTarget = FVector::CrossProduct(FVector::UpVector, ToTarget);
-
-		FVector DodgeDir;
-		if (Input.IsNearlyZero())
-		{
-			DodgeDir = -ToTarget;
-			UE_LOG(LogTemp, Warning, TEXT("DODGE: no input -> backstep"));
-		}
-		else
-		{
-			Input.Z = 0.f; Input.Normalize();
-			float fwd = FVector::DotProduct(Input, ToTarget);
-			float right = FVector::DotProduct(Input, RightOfTarget);
-			UE_LOG(LogTemp, Warning, TEXT("DODGE: Input=%s fwd=%.2f right=%.2f"),
-				*Input.ToString(), fwd, right);
-
-			if (FMath::Abs(right) > FMath::Abs(fwd))
-			{
-				// Lateral dodge, but biased toward the enemy so it arcs inward (diagonal)
-				FVector LateralDir = (right > 0.f) ? RightOfTarget : -RightOfTarget;
-				// Blend in some "toward target" — tune InwardBias 0..1
-				float InwardBias = 0.6f; // 0 = pure sideways, 1 = straight at enemy
-				//DodgeDir = (LateralDir * (1.f - InwardBias) + ToTarget * InwardBias).GetSafeNormal();
-				DodgeDir = FMath::Lerp(LateralDir, ToTarget, InwardBias).GetSafeNormal();
-			}
-			else
-			{
-				DodgeDir = (fwd > 0.f) ? ToTarget : -ToTarget;
-			}
-		}
-		UE_LOG(LogTemp, Warning, TEXT("DODGE: chosen DodgeDir=%s"), *DodgeDir.ToString());
-
-		FRotator DodgeRot = DodgeDir.Rotation();
-		DodgeRot.Pitch = 0.f; DodgeRot.Roll = 0.f;
-		SetActorRotation(DodgeRot);
-		return;
+		return -ToTarget;
 	}
-	else
-		bDodgeDirectionLocked = false;
 
-	// Normal locked-on body rotation toward target
-	FRotator NewCharacterRotation = FMath::RInterpTo(GetActorRotation(), TargetRotation, DeltaTime, 10.f);
-	NewCharacterRotation.Pitch = 0.f;
-	NewCharacterRotation.Roll = 0.f;
-	SetActorRotation(NewCharacterRotation);
+	Input.Z = 0.f; Input.Normalize();
+	float fwd = FVector::DotProduct(Input, ToTarget);
+	float right = FVector::DotProduct(Input, RightOfTarget);
+
+	// Input is mostly forward/back: dodge straight toward or away from the target
+	if (FMath::Abs(right) <= FMath::Abs(fwd))
+	{
+		return (fwd > 0.f) ? ToTarget : -ToTarget;
+	}
+
+	// Lateral dodge, but biased toward the enemy so it arcs inward (diagonal)
+	FVector LateralDir = (right > 0.f) ? RightOfTarget : -RightOfTarget;
+	float InwardBias = 0.6f; // 0 = pure sideways, 1 = straight at enemy
+	return FMath::Lerp(LateralDir, ToTarget, InwardBias).GetSafeNormal();
 }
 
 void APlayerCharacter::UseHotbarSlot(int32 Index)

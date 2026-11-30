@@ -260,6 +260,12 @@ protected:
     // ============================================================
     void ToggleLockOn();
     void UpdateLockOn(float DeltaTime);
+    /** Shifts the spring arm sideways when strafing so the target stays visible. */
+    void UpdateLockOnCameraOffset(float DeltaTime);
+    /** Mouse flick (above TargetSwitchThreshold, off cooldown) switches to the best target in that direction. */
+    void HandleLockOnTargetSwitch(float DeltaTime);
+    /** Dodge direction while locked on: backstep with no input, straight in/out, or a diagonal side dodge. */
+    FVector ComputeLockOnDodgeDirection(const FVector& DirectionToTarget) const;
     TArray<TObjectPtr<AActor>> GetPossibleLockOnTargetsWithinRange();
     TObjectPtr<AActor> FindBestTarget(FVector Direction = FVector::ZeroVector);
 

@@ -6,7 +6,7 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "GameplayAbilitySystem/BaseCharacter.h"
 #include "GameplayAbilitySystem/BasicAttackAbility.h"
-#include "GameplayAbilitySystem/Abilities/Player/GA_ChainLightning.h"
+#include "GameplayAbilitySystem/Abilities/Player/ChainLightning.h"
 #include "Items/ItemDefinition.h"
 #include "Items/RuneBase.h"
 #include "Kismet/GameplayStatics.h"
@@ -47,25 +47,19 @@ void AMeleeWeapon::BeginPlay()
 {
     Super::BeginPlay();
 
-    UE_LOG(LogTemp, Warning, TEXT("Weapon BeginPlay: ItemDefinition=%s"),
-        ItemDefinition ? *ItemDefinition->GetName() : TEXT("NULL"));
-
+    // Copy the runes saved on the item definition onto this weapon's rune slots
     if (ItemDefinition)
     {
-        UE_LOG(LogTemp, Warning, TEXT("  WeaponData.Runes count: %d"),
-            ItemDefinition->WeaponData.Runes.Num());
-
         for (URuneBase* Rune : ItemDefinition->WeaponData.Runes)
         {
-            UE_LOG(LogTemp, Warning, TEXT("    Def rune: %s"),
-                Rune ? *Rune->GetName() : TEXT("NULL"));
             if (Rune)
             {
-                bool ok = EquipRune(Rune);
-                UE_LOG(LogTemp, Warning, TEXT("    EquipRune -> %s, Runes.Num now %d"),
-                    ok ? TEXT("OK") : TEXT("FAIL"), Runes.Num());
+                EquipRune(Rune);
             }
         }
+
+        UE_LOG(LogTemp, Log, TEXT("Weapon %s spawned with %d rune(s) on its definition"),
+            *ItemDefinition->GetName(), ItemDefinition->WeaponData.Runes.Num());
     }
 }
 
@@ -103,19 +97,20 @@ void AMeleeWeapon::Tick(float DeltaTime)
 
 void AMeleeWeapon::EnableAttackHitbox()
 {
+    // Called by the EnableHitbox anim notify: the blade only overlaps during the swing window
     ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-    UE_LOG(LogTemp, Warning, TEXT("=== HITBOX ENABLED ==="));
-    UE_LOG(LogTemp, Warning, TEXT("Collision now: %d"), (int32)ItemMesh->GetCollisionEnabled());
-    UE_LOG(LogTemp, Warning, TEXT("Generate Overlaps: %s"), ItemMesh->GetGenerateOverlapEvents() ? TEXT("YES") : TEXT("NO"));
-    UE_LOG(LogTemp, Warning, TEXT("Overlap Response to Pawn: %d"), (int32)ItemMesh->GetCollisionResponseToChannel(ECC_Pawn));
 }
 
 void AMeleeWeapon::DisableAttackHitbox() const
 {
-    UE_LOG(LogTemp, Warning, TEXT("Hitbox disabled"));
+    // Called by the DisableHitbox anim notify, and after every hit so one swing only hits once
     ItemMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
+/*
+ * Entry point for every blade overlap.
+ * Flow: validate attacker/target -> block or parry? -> otherwise apply damage + stagger.
+ */
 void AMeleeWeapon::OnSwordHit(UPrimitiveComponent* OverlappedComp, AActor* OtherActor,
     UPrimitiveComponent* OtherComp, int32 OtherBodyIndex,
     bool bFromSweep, const FHitResult& SweepResult)
@@ -125,143 +120,128 @@ void AMeleeWeapon::OnSwordHit(UPrimitiveComponent* OverlappedComp, AActor* Other
     ABaseCharacter* Attacker = Cast<ABaseCharacter>(GetOwner());
     ABaseCharacter* Target = Cast<ABaseCharacter>(OtherActor);
 
+    // Ignore self hits and enemy-on-enemy hits (only player <-> enemy counts)
     if (!Target || !Attacker || Target == Attacker) return;
     if (!Target->IsPlayerControlled() && !Attacker->IsPlayerControlled()) return;
 
-    UE_LOG(LogTemp, Warning, TEXT("OnSwordHit triggered"));
-    UE_LOG(LogTemp, Warning, TEXT("  OtherActor: %s"), OtherActor ? *OtherActor->GetName() : TEXT("NULL"));
-    UE_LOG(LogTemp, Warning, TEXT("  OtherComp: %s"), OtherComp ? *OtherComp->GetName() : TEXT("NULL"));
-    UE_LOG(LogTemp, Warning, TEXT("  OverlappedComp: %s"), OverlappedComp ? *OverlappedComp->GetName() : TEXT("NULL"));
-    UE_LOG(LogTemp, Warning, TEXT("  Owner: %s"), GetOwner() ? *GetOwner()->GetName() : TEXT("NULL"));
-
-    FVector SpawnLocation;
-
-    if (bFromSweep && !SweepResult.ImpactPoint.IsZero())
-        SpawnLocation = SweepResult.ImpactPoint;
-    else
-        SpawnLocation = Target->GetActorLocation();
+    UE_LOG(LogTemp, Log, TEXT("OnSwordHit: %s hit %s"), *Attacker->GetName(), *Target->GetName());
 
     UAbilitySystemComponent* AttackerASC = Attacker->GetAbilitySystemComponent();
     UAbilitySystemComponent* TargetASC = Target->GetAbilitySystemComponent();
-
     if (!AttackerASC || !TargetASC) return;
 
-    // Get attack ability early since we need it in multiple places
-    UCombatAbilityBase* AttackAbility = nullptr;
-    for (const FGameplayAbilitySpec& Spec : AttackerASC->GetActivatableAbilities())
+    const FVector HitLocation = GetHitLocation(Target, bFromSweep, SweepResult);
+    UCombatAbilityBase* AttackAbility = FindCombatAbility(AttackerASC);
+
+    // Blocked or parried: no damage, HandleBlockedHit already disabled the hitbox
+    if (HandleBlockedHit(Attacker, Target, AttackerASC, TargetASC, AttackAbility, HitLocation))
     {
-        AttackAbility = Cast<UCombatAbilityBase>(Spec.Ability);
-        if (AttackAbility) break;
-    }
-
-    /*
-     * ==========================
-     * BLOCK / PARRY CHECK
-     * ==========================
-     */
-    if (TargetASC->HasMatchingGameplayTag(
-        FGameplayTag::RequestGameplayTag("State.Blocking")))
-    {
-        FCombatSoundData WeaponSoundData = Target->Weapon->ItemDefinition->WeaponData.SoundData;
-
-        // Perfect parry check
-        if (TargetASC->HasMatchingGameplayTag(
-            FGameplayTag::RequestGameplayTag("State.Parrying")))
-        {
-            if (AttackerASC->HasMatchingGameplayTag(
-                FGameplayTag::RequestGameplayTag("State.Parryable")))
-            {
-                UE_LOG(LogTemp, Warning, TEXT("PARRY SUCCESS"));
-                AttackerASC->AddLooseGameplayTag(
-                    FGameplayTag::RequestGameplayTag("State.Staggered"));
-
-
-                UGameplayStatics::PlaySoundAtLocation(this, WeaponSoundData.ParrySound, GetActorLocation());
-
-                // Parry VFX
-                if (Target->ParryVFX)
-                {
-                    FGameplayCueParameters CueParams;
-                    CueParams.Location = SpawnLocation;
-                    CueParams.SourceObject = TWeakObjectPtr<UObject>(Target->ParryVFX);
-                    CueParams.RawMagnitude = 20.f;
-                    TargetASC->ExecuteGameplayCue(
-                        FGameplayTag::RequestGameplayTag("GameplayCue.Hit.Impact"),
-                        CueParams
-                    );
-
-                    UE_LOG(LogTemp, Warning, TEXT("SweepResult.ImpactPoint: %s"), *SweepResult.ImpactPoint.ToString());
-                    UE_LOG(LogTemp, Warning, TEXT("bFromSweep: %s"), bFromSweep ? TEXT("true") : TEXT("false"));
-                }
-
-                DisableAttackHitbox();
-                return;
-            }
-        }
-
-        UGameplayStatics::PlaySoundAtLocation(this, WeaponSoundData.BlockSound, GetActorLocation());
-
-
-        // Apply stagger to blocker even though damage is blocked
-        if (AttackAbility && AttackAbility->StaggerEffect)
-        {
-            FGameplayEffectContextHandle Context = AttackerASC->MakeEffectContext();
-            Context.AddSourceObject(Attacker);
-            FGameplayEffectSpecHandle SpecStagger = AttackerASC->MakeOutgoingSpec(
-                AttackAbility->StaggerEffect, 1.f, Context);
-            AttackerASC->ApplyGameplayEffectSpecToTarget(*SpecStagger.Data.Get(), TargetASC);
-        }
-
-        // Block VFX
-        if (Target->BlockVFX)
-        {
-            FGameplayCueParameters CueParams;
-            CueParams.Location = SpawnLocation;
-            CueParams.SourceObject = TWeakObjectPtr<UObject>(Target->BlockVFX);
-            CueParams.RawMagnitude = 20.f;
-            TargetASC->ExecuteGameplayCue(
-                FGameplayTag::RequestGameplayTag("GameplayCue.Hit.Impact"),
-                CueParams
-            );
-        }
-
-        DisableAttackHitbox();
         return;
     }
 
-    /*
-     * ==========================
-     * NORMAL DAMAGE
-     * ==========================
-     */
+    ApplyHitDamage(Attacker, Target, AttackerASC, TargetASC, AttackAbility, HitLocation);
+}
+
+FVector AMeleeWeapon::GetHitLocation(const AActor* Target, bool bFromSweep, const FHitResult& SweepResult) const
+{
+    // Prefer the exact impact point; overlaps without a sweep fall back to the target's location
+    if (bFromSweep && !SweepResult.ImpactPoint.IsZero())
+    {
+        return SweepResult.ImpactPoint;
+    }
+    return Target->GetActorLocation();
+}
+
+UCombatAbilityBase* AMeleeWeapon::FindCombatAbility(UAbilitySystemComponent* AttackerASC) const
+{
+    // The damage / stagger effects live on the attacker's combat ability (first one found)
+    for (const FGameplayAbilitySpec& Spec : AttackerASC->GetActivatableAbilities())
+    {
+        if (UCombatAbilityBase* AttackAbility = Cast<UCombatAbilityBase>(Spec.Ability))
+        {
+            return AttackAbility;
+        }
+    }
+    return nullptr;
+}
+
+void AMeleeWeapon::PlayHitCue(UAbilitySystemComponent* TargetASC, UNiagaraSystem* VFX, const FVector& Location) const
+{
+    if (!VFX) return;
+
+    // The HitImpact gameplay cue reads the Niagara system from SourceObject and spawns it at Location
+    FGameplayCueParameters CueParams;
+    CueParams.Location = Location;
+    CueParams.SourceObject = TWeakObjectPtr<UObject>(VFX);
+    CueParams.RawMagnitude = 20.f;
+    TargetASC->ExecuteGameplayCue(FGameplayTag::RequestGameplayTag("GameplayCue.Hit.Impact"), CueParams);
+}
+
+bool AMeleeWeapon::HandleBlockedHit(ABaseCharacter* Attacker, ABaseCharacter* Target,
+    UAbilitySystemComponent* AttackerASC, UAbilitySystemComponent* TargetASC,
+    UCombatAbilityBase* AttackAbility, const FVector& HitLocation)
+{
+    if (!TargetASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag("State.Blocking")))
+    {
+        return false;   // not blocking: normal hit
+    }
+
+    const FCombatSoundData WeaponSoundData = Target->Weapon->ItemDefinition->WeaponData.SoundData;
+
+    // Perfect parry: target is in its parry window AND the attack is parryable -> stagger the attacker
+    const bool bParrying = TargetASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag("State.Parrying"));
+    const bool bParryable = AttackerASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag("State.Parryable"));
+    if (bParrying && bParryable)
+    {
+        UE_LOG(LogTemp, Log, TEXT("PARRY SUCCESS: %s parried %s"), *Target->GetName(), *Attacker->GetName());
+
+        AttackerASC->AddLooseGameplayTag(FGameplayTag::RequestGameplayTag("State.Staggered"));
+        UGameplayStatics::PlaySoundAtLocation(this, WeaponSoundData.ParrySound, GetActorLocation());
+        PlayHitCue(TargetASC, Target->ParryVFX, HitLocation);
+
+        DisableAttackHitbox();
+        return true;
+    }
+
+    // Normal block: no damage, but the blocker still takes guard (stagger) damage
+    UGameplayStatics::PlaySoundAtLocation(this, WeaponSoundData.BlockSound, GetActorLocation());
+
+    if (AttackAbility && AttackAbility->StaggerEffect)
+    {
+        FGameplayEffectContextHandle Context = AttackerASC->MakeEffectContext();
+        Context.AddSourceObject(Attacker);
+        FGameplayEffectSpecHandle SpecStagger = AttackerASC->MakeOutgoingSpec(AttackAbility->StaggerEffect, 1.f, Context);
+        AttackerASC->ApplyGameplayEffectSpecToTarget(*SpecStagger.Data.Get(), TargetASC);
+    }
+
+    PlayHitCue(TargetASC, Target->BlockVFX, HitLocation);
+
+    DisableAttackHitbox();
+    return true;
+}
+
+void AMeleeWeapon::ApplyHitDamage(ABaseCharacter* Attacker, ABaseCharacter* Target,
+    UAbilitySystemComponent* AttackerASC, UAbilitySystemComponent* TargetASC,
+    UCombatAbilityBase* AttackAbility, const FVector& HitLocation)
+{
     if (!AttackAbility || !AttackAbility->DamageEffect) return;
 
     FGameplayEffectContextHandle Context = AttackerASC->MakeEffectContext();
     Context.AddSourceObject(Attacker);
 
-    FGameplayEffectSpecHandle SpecDamage = AttackerASC->MakeOutgoingSpec(
-        AttackAbility->DamageEffect, 1.f, Context);
+    // Damage.CanProc lets on-hit runes (OnHitBase) trigger from this hit
+    FGameplayEffectSpecHandle SpecDamage = AttackerASC->MakeOutgoingSpec(AttackAbility->DamageEffect, 1.f, Context);
     SpecDamage.Data->AddDynamicAssetTag(FGameplayTag::RequestGameplayTag("Damage.CanProc"));
 
-    FGameplayEffectSpecHandle SpecStagger = AttackerASC->MakeOutgoingSpec(
-        AttackAbility->StaggerEffect, 1.f, Context);
+    FGameplayEffectSpecHandle SpecStagger = AttackerASC->MakeOutgoingSpec(AttackAbility->StaggerEffect, 1.f, Context);
 
     AttackerASC->ApplyGameplayEffectSpecToTarget(*SpecDamage.Data.Get(), TargetASC);
     AttackerASC->ApplyGameplayEffectSpecToTarget(*SpecStagger.Data.Get(), TargetASC);
 
-    // Spawn hit VFX from target
-    if (Target->HitVFX)
-    {
-        FGameplayCueParameters CueParams;
-        CueParams.Location = SpawnLocation;
-        CueParams.SourceObject = TWeakObjectPtr<UObject>(Target->HitVFX);
-        CueParams.RawMagnitude = 20.f;
-        TargetASC->ExecuteGameplayCue(
-            FGameplayTag::RequestGameplayTag("GameplayCue.Hit.Impact"),
-            CueParams
-        );
-    }
-    
+    PlayHitCue(TargetASC, Target->HitVFX, HitLocation);
+
+    // Legacy event: on-hit runes now trigger from Event.Hit.Player (sent by the attribute set).
+    // Kept so nothing that might still listen for this tag breaks.
     FGameplayEventData Payload;
     Payload.Instigator = Attacker;
     Payload.Target = Target;
@@ -287,7 +267,6 @@ bool AMeleeWeapon::EquipRune(URuneBase* Rune)
         if (!Runes[i])
         {
             Runes[i] = Rune;
-            UE_LOG(LogTemp, Warning, TEXT("Rune equipped to slot %d"), i);
             return true;
         }
     }

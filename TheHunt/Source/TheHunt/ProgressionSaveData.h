@@ -51,7 +51,7 @@ struct FSavedMapNode
     GENERATED_BODY()
     UPROPERTY() int32 Index;
     UPROPERTY() FVector Location;
-    UPROPERTY() TEnumAsByte<ENodeType> Type;
+    UPROPERTY() ENodeType Type = ENodeType::Combat;
     UPROPERTY() UMapEventData* Event;       // the assigned event asset
     UPROPERTY() TArray<int32> NextIndices;  // connections by index
 };

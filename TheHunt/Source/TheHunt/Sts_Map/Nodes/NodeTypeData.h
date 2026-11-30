@@ -24,7 +24,7 @@ struct FNodeTypeData : public FTableRowBase
     GENERATED_BODY()
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
-    TEnumAsByte<ENodeType> NodeType;
+    ENodeType NodeType = ENodeType::Combat;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     UTexture2D* Icon;

@@ -13,6 +13,10 @@
 class URuneBase;
 class USkeletalMeshComponent;
 class UCapsuleComponent;
+class ABaseCharacter;
+class UAbilitySystemComponent;
+class UCombatAbilityBase;
+class UNiagaraSystem;
 
 UCLASS()
 class THEHUNT_API AMeleeWeapon : public AInteractable
@@ -69,6 +73,26 @@ public:
 protected:
 	UFUNCTION()
 	void RestoreGlobalTimeDilation();
+
+	// ---- OnSwordHit steps ----
+	/** Exact impact point if the overlap came from a sweep, otherwise the target's location. */
+	FVector GetHitLocation(const AActor* Target, bool bFromSweep, const FHitResult& SweepResult) const;
+
+	/** First combat ability on the attacker (holds the damage / stagger effects). */
+	UCombatAbilityBase* FindCombatAbility(UAbilitySystemComponent* AttackerASC) const;
+
+	/** Fires the hit-impact gameplay cue with the given VFX. Does nothing if VFX is null. */
+	void PlayHitCue(UAbilitySystemComponent* TargetASC, UNiagaraSystem* VFX, const FVector& Location) const;
+
+	/** Handles parry / block. Returns true if the hit was blocked or parried (no damage applied). */
+	bool HandleBlockedHit(ABaseCharacter* Attacker, ABaseCharacter* Target,
+		UAbilitySystemComponent* AttackerASC, UAbilitySystemComponent* TargetASC,
+		UCombatAbilityBase* AttackAbility, const FVector& HitLocation);
+
+	/** Applies damage + stagger to the target and plays the hit cue. */
+	void ApplyHitDamage(ABaseCharacter* Attacker, ABaseCharacter* Target,
+		UAbilitySystemComponent* AttackerASC, UAbilitySystemComponent* TargetASC,
+		UCombatAbilityBase* AttackAbility, const FVector& HitLocation);
 
 private:
 	FTimerHandle TimeStopTimerHandle;

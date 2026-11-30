@@ -96,4 +96,14 @@ private:
 
 	void MoveSlot(FInventorySlot& From, FInventorySlot& To);
 	void SwapSlots(FInventorySlot& A, FInventorySlot& B);
+
+	// ---- EquipRuneToWeapon steps ----
+	/** Item definition in SlotIndex if it's an occupied weapon slot, otherwise nullptr (logs why). */
+	UItemDefinition* GetWeaponDefinitionInSlot(int32 SlotIndex);
+
+	/** Writes the rune into the first empty rune slot of the definition. False if all slots are full. */
+	bool AddRuneToWeaponDefinition(UItemDefinition* WeaponDefinition, URuneBase* Rune);
+
+	/** If the owner is holding this exact weapon, also adds the rune to the live weapon actor. */
+	void AddRuneToEquippedWeapon(UItemDefinition* WeaponDefinition, URuneBase* Rune);
 };
